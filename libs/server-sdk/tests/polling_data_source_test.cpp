@@ -4,7 +4,9 @@
 #include <data_interfaces/destination/idestination.hpp>
 #include <data_systems/background_sync/sources/polling/polling_data_source.hpp>
 
+#include <launchdarkly/config/shared/defaults.hpp>
 #include <launchdarkly/logging/logger.hpp>
+#include <launchdarkly/network/http_requester.hpp>
 #include <launchdarkly/server_side/config/builders/all_builders.hpp>
 
 #include <boost/asio/executor_work_guard.hpp>
@@ -31,6 +33,30 @@ using namespace std::chrono_literals;
 namespace beast = boost::beast;
 namespace http = beast::http;
 using tcp = boost::asio::ip::tcp;
+
+namespace launchdarkly::server_side::data_systems {
+
+class PollingDataSourceTestPeer {
+   public:
+    static void SetSink(PollingDataSource& source, IDestination* sink) {
+        source.sink_ = sink;
+    }
+    static void HandlePollResult(PollingDataSource& source,
+                                 network::HttpResult const& res) {
+        source.HandlePollResult(res);
+    }
+    static std::optional<std::string> IfNoneMatch(
+        PollingDataSource const& source) {
+        auto const& headers = source.request_.Properties().BaseHeaders();
+        auto it = headers.find("If-None-Match");
+        if (it == headers.end()) {
+            return std::nullopt;
+        }
+        return it->second;
+    }
+};
+
+}  // namespace launchdarkly::server_side::data_systems
 
 namespace {
 
@@ -148,6 +174,69 @@ struct PollBody {
     std::string body;
 };
 
+using ServerDefaults = launchdarkly::config::shared::Defaults<
+    launchdarkly::config::shared::ServerSDK>;
+
+class CountingDestination final : public IDestination {
+   public:
+    void Init(data_model::SDKDataSet /*data_set*/) override { ++init_count; }
+    void Upsert(std::string const& /*key*/,
+                data_model::FlagDescriptor /*flag*/) override {}
+    void Upsert(std::string const& /*key*/,
+                data_model::SegmentDescriptor /*segment*/) override {}
+    [[nodiscard]] std::string const& Identity() const override {
+        static std::string const id = "counting destination";
+        return id;
+    }
+
+    int init_count = 0;
+};
+
+constexpr char const* kValidBody = R"({"flags":{},"segments":{}})";
+
+network::HttpResult Ok(std::optional<std::string> etag,
+                       std::string body = kValidBody) {
+    network::HttpResult::HeadersType headers;
+    if (etag) {
+        headers.emplace("etag", *etag);
+    }
+    return {200, std::move(body), std::move(headers)};
+}
+
+// Builds a polling data source that never sends a request. The tests feed
+// responses to it directly.
+class PollingDataSourceEtagTest : public ::testing::Test {
+   protected:
+    PollingDataSourceEtagTest()
+        : logger_(MakeNullLogger()),
+          source_(std::make_shared<PollingDataSource>(
+              ioc_.get_executor(),
+              logger_,
+              status_manager_,
+              ServerDefaults::ServiceEndpoints(),
+              ServerDefaults::PollingConfig(),
+              ServerDefaults::HttpProperties())) {
+        PollingDataSourceTestPeer::SetSink(*source_, &sink_);
+    }
+
+    void Handle(network::HttpResult const& res) {
+        PollingDataSourceTestPeer::HandlePollResult(*source_, res);
+    }
+
+    std::optional<std::string> IfNoneMatch() const {
+        return PollingDataSourceTestPeer::IfNoneMatch(*source_);
+    }
+
+    int InitCount() const { return sink_.init_count; }
+
+   private:
+    boost::asio::io_context ioc_;
+    Logger logger_;
+    DataSourceStatusManager status_manager_;
+    CountingDestination sink_;
+    std::shared_ptr<PollingDataSource> source_;
+};
+
 }  // namespace
 
 class PollingDataSourceNextPollTest
@@ -198,3 +287,57 @@ INSTANTIATE_TEST_SUITE_P(
     [](::testing::TestParamInfo<PollBody> const& info) {
         return info.param.name;
     });
+
+TEST_F(PollingDataSourceEtagTest, SendsEtagFromAcceptedResponse) {
+    Handle(Ok("etag-a"));
+
+    EXPECT_EQ(1, InitCount());
+    EXPECT_EQ(std::string{"etag-a"}, IfNoneMatch());
+}
+
+TEST_F(PollingDataSourceEtagTest, ClearsEtagWhenAcceptedResponseHasNone) {
+    Handle(Ok("etag-a"));
+    Handle(Ok(std::nullopt));
+
+    EXPECT_EQ(2, InitCount());
+    EXPECT_FALSE(IfNoneMatch().has_value());
+}
+
+TEST_F(PollingDataSourceEtagTest, ReplacesEtagWithNewerAcceptedEtag) {
+    Handle(Ok("etag-a"));
+    Handle(Ok("etag-b"));
+
+    EXPECT_EQ(2, InitCount());
+    EXPECT_EQ(std::string{"etag-b"}, IfNoneMatch());
+}
+
+TEST_F(PollingDataSourceEtagTest, KeepsEtagWhenResponseIsNotModified) {
+    Handle(Ok("etag-a"));
+    Handle(network::HttpResult{304, std::nullopt, {}});
+
+    EXPECT_EQ(1, InitCount());
+    EXPECT_EQ(std::string{"etag-a"}, IfNoneMatch());
+}
+
+TEST_F(PollingDataSourceEtagTest, IgnoresEtagFromErrorResponse) {
+    Handle(Ok("etag-a"));
+    Handle(network::HttpResult{500, std::nullopt, {{"etag", "etag-b"}}});
+
+    EXPECT_EQ(std::string{"etag-a"}, IfNoneMatch());
+}
+
+TEST_F(PollingDataSourceEtagTest, IgnoresEtagFromUnparseableBody) {
+    Handle(Ok("etag-a"));
+    Handle(Ok("etag-b", "not json"));
+
+    EXPECT_EQ(1, InitCount());
+    EXPECT_EQ(std::string{"etag-a"}, IfNoneMatch());
+}
+
+TEST_F(PollingDataSourceEtagTest, IgnoresEtagFromInvalidPayload) {
+    Handle(Ok("etag-a"));
+    Handle(Ok("etag-b", R"({"flags":5})"));
+
+    EXPECT_EQ(1, InitCount());
+    EXPECT_EQ(std::string{"etag-a"}, IfNoneMatch());
+}
