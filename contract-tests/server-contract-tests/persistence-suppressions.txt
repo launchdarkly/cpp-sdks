@@ -12,6 +12,11 @@ persistent data store/redis/read-write/cache mode ttl/does not cache flag miss
 persistent data store/redis/read-write/cache mode ttl/sdk reflects data source updates even with cache
 persistent data store/redis/read-write/cache mode ttl/ignores direct database modifications
 persistent data store/redis/read-write/cache mode ttl/ignores dropped flags
+persistent data store/redis/client-side availability/object with mobile key false and environment ID true
+persistent data store/redis/client-side availability/object with mobile key true and environment ID false
+persistent data store/redis/client-side availability/object with both false
+persistent data store/redis/client-side availability/no object and clientSide true
+persistent data store/redis/client-side availability/no object and clientSide false
 persistent data store/dynamodb/read-write/initializes store when data received
 persistent data store/dynamodb/read-write/applies updates to store
 persistent data store/dynamodb/read-write/data source updates respect versioning
@@ -24,3 +29,8 @@ persistent data store/dynamodb/read-write/cache mode ttl/does not cache flag mis
 persistent data store/dynamodb/read-write/cache mode ttl/sdk reflects data source updates even with cache
 persistent data store/dynamodb/read-write/cache mode ttl/ignores direct database modifications
 persistent data store/dynamodb/read-write/cache mode ttl/ignores dropped flags
+persistent data store/dynamodb/client-side availability/object with mobile key false and environment ID true
+persistent data store/dynamodb/client-side availability/object with mobile key true and environment ID false
+persistent data store/dynamodb/client-side availability/object with both false
+persistent data store/dynamodb/client-side availability/no object and clientSide true
+persistent data store/dynamodb/client-side availability/no object and clientSide false
