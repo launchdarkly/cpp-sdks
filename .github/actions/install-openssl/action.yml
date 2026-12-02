@@ -24,15 +24,15 @@ runs:
         echo "OpenSSL Prefix: $(brew --prefix openssl@3)"
         echo "OPENSSL_ROOT_DIR=$(brew --prefix openssl@3)" >> $GITHUB_OUTPUT
 
-    # The Windows runner has an older version of OpenSSL and needs to be upgraded.
-    # Additionally, it seems to randomly be installed in OpenSSL-Win64 or OpenSSL depending on
-    # the runner Github gives us.
-    - name: Install for Windows
+    # The Windows runner image already has OpenSSL > 3, with headers and libraries.
+    # We use it and do not install a pinned version. The Chocolatey package downloads
+    # from slproweb.com, which removes old installers, so a pinned version breaks.
+    # Some runner images use OpenSSL-Win64 and others use OpenSSL, so check both.
+    - name: Find OpenSSL on Windows
       id: choco-action
       if: runner.os == 'Windows'
       shell: bash
       run: |
-        choco install openssl --version 4.1.1 -y --no-progress
         if [ -d "C:\Program Files\OpenSSL-Win64" ]; then
           echo "OPENSSL_ROOT_DIR=C:\Program Files\OpenSSL-Win64" >> $GITHUB_OUTPUT
         else
