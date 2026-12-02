@@ -102,29 +102,6 @@ void PollingDataSource::DoPoll() {
 }
 
 void PollingDataSource::HandlePollResult(network::HttpResult const& res) {
-    auto header_etag = res.Headers().find("etag");
-    bool has_etag = header_etag != res.Headers().end();
-
-    if (etag_ && has_etag) {
-        if (etag_.value() == header_etag->second) {
-            // Got the same etag; we know the content has not changed.
-            // So we can just start the next timer.
-
-            // We don't need to update the "request_" because it would have
-            // the same Etag.
-            StartPollingTimer();
-            return;
-        }
-    }
-
-    if (has_etag) {
-        config::builders::HttpPropertiesBuilder builder(request_.Properties());
-        builder.Header("If-None-Match", header_etag->second);
-        request_ = network::HttpRequest(request_, builder.Build());
-
-        etag_ = header_etag->second;
-    }
-
     if (res.IsError()) {
         auto const& error_message = res.ErrorMessage();
         status_manager_.SetState(
@@ -144,6 +121,7 @@ void PollingDataSource::HandlePollResult(network::HttpResult const& res) {
                 status_manager_.SetError(
                     DataSourceStatus::ErrorInfo::ErrorKind::kInvalidData,
                     kErrorParsingPut);
+                StartPollingTimer();
                 return;
             }
             auto poll_result = boost::json::value_to<
@@ -151,14 +129,17 @@ void PollingDataSource::HandlePollResult(network::HttpResult const& res) {
 
             if (poll_result.has_value()) {
                 sink_->Init(std::move(*poll_result));
+                UpdateEtag(res);
                 status_manager_.SetState(
                     DataSourceStatus::DataSourceState::kValid);
+                StartPollingTimer();
                 return;
             }
             LD_LOG(logger_, LogLevel::kError) << kErrorPutInvalid;
             status_manager_.SetError(
                 DataSourceStatus::ErrorInfo::ErrorKind::kInvalidData,
                 kErrorPutInvalid);
+            StartPollingTimer();
             return;
         }
         status_manager_.SetState(
@@ -167,9 +148,8 @@ void PollingDataSource::HandlePollResult(network::HttpResult const& res) {
             "polling response contained no body.");
 
     } else if (res.Status() == 304) {
-        // This should be handled ahead of here, but if we get a 304,
-        // and it didn't have an etag, we still don't want to try to
-        // parse the body.
+        // The data has not changed since the last accepted response. Keep the
+        // current ETag.
     } else {
         if (network::IsRecoverableStatus(res.Status())) {
             status_manager_.SetState(
@@ -187,6 +167,20 @@ void PollingDataSource::HandlePollResult(network::HttpResult const& res) {
     }
 
     StartPollingTimer();
+}
+
+void PollingDataSource::UpdateEtag(network::HttpResult const& res) {
+    // Send the ETag of the accepted response in the next request. If the
+    // response has no ETag, send no If-None-Match header. A stale ETag can
+    // cause a 304 response after the data reverts to an earlier version.
+    auto const header_etag = res.Headers().find("etag");
+    std::optional<std::string> etag;
+    if (header_etag != res.Headers().end()) {
+        etag = header_etag->second;
+    }
+    config::builders::HttpPropertiesBuilder builder(request_.Properties());
+    builder.Header("If-None-Match", std::move(etag));
+    request_ = network::HttpRequest(request_, builder.Build());
 }
 
 void PollingDataSource::StartPollingTimer() {
