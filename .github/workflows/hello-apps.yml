@@ -20,10 +20,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: TheMrMilchmann/setup-msvc-dev@368ef7d1ee4d1171b31d4a7f67f4d954f903f5a9 # v4.1.0
-        if: runner.os == 'Windows'
-        with:
-          arch: x64
+      - uses: ./.github/actions/setup-msvc
       - name: Install Ninja
         uses: ./.github/actions/install-ninja
       - name: Install boost
