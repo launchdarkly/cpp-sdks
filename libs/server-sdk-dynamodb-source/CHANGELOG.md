@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.7](https://github.com/launchdarkly/cpp-sdks/compare/launchdarkly-cpp-server-dynamodb-source-v0.3.6...launchdarkly-cpp-server-dynamodb-source-v0.3.7) (2026-12-04)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @launchdarkly/cpp-server bumped from 3.15.3 to 3.15.4
+
 ## [0.3.6](https://github.com/launchdarkly/cpp-sdks/compare/launchdarkly-cpp-server-dynamodb-source-v0.3.5...launchdarkly-cpp-server-dynamodb-source-v0.3.6) (2026-11-18)
 
 
