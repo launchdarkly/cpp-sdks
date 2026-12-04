@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.15.4](https://github.com/launchdarkly/cpp-sdks/compare/launchdarkly-cpp-server-v3.15.3...launchdarkly-cpp-server-v3.15.4) (2026-12-04)
+
+
+### Bug Fixes
+
+* Keep polling for flag updates after the first poll response ([#646](https://github.com/launchdarkly/cpp-sdks/issues/646)) ([5f67e0c](https://github.com/launchdarkly/cpp-sdks/commit/5f67e0ce09c5eaa9e77bfc974e0357caab79c2b4))
+* Prevent polling from keeping a stale ETag after a response without one ([#665](https://github.com/launchdarkly/cpp-sdks/issues/665)) ([330b090](https://github.com/launchdarkly/cpp-sdks/commit/330b0909d5d0a0787da21c558e8d0cfb0e20f3ae))
+
 ## [3.15.3](https://github.com/launchdarkly/cpp-sdks/compare/launchdarkly-cpp-server-v3.15.2...launchdarkly-cpp-server-v3.15.3) (2026-11-18)
 
 
