@@ -18,6 +18,8 @@ namespace launchdarkly::server_side::data_systems {
 class PollingDataSource
     : public data_interfaces::IDataSynchronizer,
       public std::enable_shared_from_this<PollingDataSource> {
+    friend class PollingDataSourceTestPeer;
+
    public:
     PollingDataSource(boost::asio::any_io_executor const& ioc,
                       Logger const& logger,
@@ -37,6 +39,7 @@ class PollingDataSource
    private:
     void DoPoll();
     void HandlePollResult(network::HttpResult const& res);
+    void UpdateEtag(network::HttpResult const& res);
 
     Logger const& logger_;
 
@@ -54,10 +57,6 @@ class PollingDataSource
 
     // Cached request arguments used in the polling request.
     network::HttpRequest request_;
-
-    // Etag can be sent in HTTP request to save bandwidth if the server knows
-    // the response is unchanged.
-    std::optional<std::string> etag_;
 
     // Used with polling_interval to schedule polling requests.
     boost::asio::steady_timer timer_;

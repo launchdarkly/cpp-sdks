@@ -1,0 +1,17 @@
+name: Set up MSVC
+description: 'Set up the MSVC developer environment for later steps. Does nothing on runners other than Windows.'
+inputs:
+  arch:
+    description: 'The architecture argument for vcvarsall.bat, for example x64 or x86.'
+    required: false
+    default: 'x64'
+
+runs:
+  using: composite
+  steps:
+    - name: Set up MSVC developer environment
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        ARCH: ${{ inputs.arch }}
+      run: '& "$env:GITHUB_ACTION_PATH/setup-msvc.ps1" -Arch $env:ARCH'
