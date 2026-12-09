@@ -24,33 +24,63 @@ runs:
         echo "OpenSSL Prefix: $(brew --prefix openssl@3)"
         echo "OPENSSL_ROOT_DIR=$(brew --prefix openssl@3)" >> $GITHUB_OUTPUT
 
-    # The Windows runner has an older version of OpenSSL and needs to be upgraded.
-    # Additionally, it seems to randomly be installed in OpenSSL-Win64 or OpenSSL depending on
-    # the runner Github gives us.
-    - name: Install for Windows
-      id: choco-action
+    # The Windows runner has an older version of OpenSSL, so we install a pinned version.
+    # We use the slproweb.com installer, because it has static libraries for the release
+    # and the debug CRT. slproweb.com is slow and removes old installers, so we keep the
+    # installer in the GitHub Actions cache. To change the version, update the cache key,
+    # OPENSSL_INSTALLER and OPENSSL_INSTALLER_SHA512 together.
+    - name: Restore the OpenSSL installer for Windows
       if: runner.os == 'Windows'
-      shell: bash
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/openssl-installer
+        key: openssl-installer-Win64OpenSSL-4_1_1
+
+    - name: Install for Windows
+      id: windows-install
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        INSTALLER_DIR: ${{ runner.temp }}/openssl-installer
+        OPENSSL_INSTALLER: Win64OpenSSL-4_1_1.exe
+        OPENSSL_INSTALLER_SHA512: 24d24cc156361add421eab1b9d5b4c1a5d25eb8f86303a8c5c319ddcc95daf7393b074e3c54fd0bfea8fe33897d3f319f12c8dcf43ffe911119a51d9c663a81b
+        OPENSSL_DIR: C:\Program Files\OpenSSL
       run: |
-        choco install openssl --version 4.0.3 -y --no-progress
-        if [ -d "C:\Program Files\OpenSSL-Win64" ]; then
-          echo "OPENSSL_ROOT_DIR=C:\Program Files\OpenSSL-Win64" >> $GITHUB_OUTPUT
-        else
-          echo "OPENSSL_ROOT_DIR=C:\Program Files\OpenSSL" >> $GITHUB_OUTPUT
-        fi
+        $ErrorActionPreference = 'Stop'
+        $installer = Join-Path $env:INSTALLER_DIR $env:OPENSSL_INSTALLER
+        if (Test-Path $installer) {
+          Write-Host "Using the cached $env:OPENSSL_INSTALLER."
+        } else {
+          New-Item -ItemType Directory -Force -Path $env:INSTALLER_DIR | Out-Null
+          curl.exe --fail --location --retry 5 --retry-all-errors --output $installer "https://slproweb.com/download/$env:OPENSSL_INSTALLER"
+          if ($LASTEXITCODE -ne 0) {
+            throw "The download of $env:OPENSSL_INSTALLER failed with exit code $LASTEXITCODE."
+          }
+        }
+        # A failed step does not save the cache, so a bad file is not kept.
+        $hash = (Get-FileHash -Algorithm SHA512 -Path $installer).Hash
+        if ($hash -ne $env:OPENSSL_INSTALLER_SHA512) {
+          throw "The SHA-512 of $env:OPENSSL_INSTALLER is $hash. Expected $env:OPENSSL_INSTALLER_SHA512."
+        }
+        $process = Start-Process -FilePath $installer -Wait -PassThru -ArgumentList `
+          '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=`"$env:OPENSSL_DIR`""
+        if ($process.ExitCode -ne 0) {
+          throw "The OpenSSL installer failed with exit code $($process.ExitCode)."
+        }
+        "OPENSSL_ROOT_DIR=$env:OPENSSL_DIR" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
     - name: Determine root
       id: determine-root
       shell: bash
       run: |
-        if [ ! -z "$ROOT_CHOCO" ]; then
-          echo "OPENSSL_ROOT_DIR=$ROOT_CHOCO" >> $GITHUB_OUTPUT
-          echo Setting OPENSSL_ROOT_DIR to "$ROOT_CHOCO"
+        if [ ! -z "$ROOT_WINDOWS" ]; then
+          echo "OPENSSL_ROOT_DIR=$ROOT_WINDOWS" >> $GITHUB_OUTPUT
+          echo Setting OPENSSL_ROOT_DIR to "$ROOT_WINDOWS"
         elif [ ! -z "$ROOT_BREW" ]; then
           echo "OPENSSL_ROOT_DIR=$ROOT_BREW" >> $GITHUB_OUTPUT
           echo Setting OPENSSL_ROOT_DIR to "$ROOT_BREW"
         fi
 
       env:
-        ROOT_CHOCO: ${{ steps.choco-action.outputs.OPENSSL_ROOT_DIR }}
+        ROOT_WINDOWS: ${{ steps.windows-install.outputs.OPENSSL_ROOT_DIR }}
         ROOT_BREW: ${{ steps.brew-action.outputs.OPENSSL_ROOT_DIR }}
