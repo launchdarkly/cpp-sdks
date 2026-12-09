@@ -2,25 +2,38 @@
 
 #include "data_sources/polling_data_source.hpp"
 
-#include <launchdarkly/config/client.hpp>
 #include <launchdarkly/config/shared/defaults.hpp>
 #include <launchdarkly/context_builder.hpp>
-#include <launchdarkly/logging/console_backend.hpp>
+#include <launchdarkly/logging/null_logger.hpp>
+#include <launchdarkly/network/http_requester.hpp>
 
 #include <boost/asio/io_context.hpp>
-#include <boost/asio/ip/tcp.hpp>
-#include <boost/asio/read_until.hpp>
-#include <boost/asio/streambuf.hpp>
-#include <boost/asio/write.hpp>
 
-#include <algorithm>
-#include <atomic>
-#include <cctype>
 #include <memory>
-#include <mutex>
+#include <optional>
 #include <string>
-#include <thread>
-#include <vector>
+#include <unordered_map>
+
+namespace launchdarkly::client_side::data_sources {
+
+class PollingDataSourceTestPeer {
+   public:
+    static void HandlePollResult(PollingDataSource& source,
+                                 network::HttpResult res) {
+        source.HandlePollResult(std::move(res));
+    }
+    static std::optional<std::string> IfNoneMatch(
+        PollingDataSource const& source) {
+        auto const& headers = source.request_.Properties().BaseHeaders();
+        auto it = headers.find("If-None-Match");
+        if (it == headers.end()) {
+            return std::nullopt;
+        }
+        return it->second;
+    }
+};
+
+}  // namespace launchdarkly::client_side::data_sources
 
 using namespace launchdarkly;
 using namespace launchdarkly::client_side;
@@ -28,192 +41,138 @@ using namespace launchdarkly::client_side::data_sources;
 
 namespace {
 
-class CountingSink : public IDataSourceUpdateSink {
-   public:
-    void Init(Context const&,
-              std::unordered_map<std::string, ItemDescriptor>) override {
-        init_count_++;
-    }
-    void Upsert(Context const&, std::string, ItemDescriptor) override {}
-    void Apply(Context const&, FlagChangeSet, bool) override {}
+using ClientDefaults = config::shared::Defaults<config::shared::ClientSDK>;
 
-    std::atomic<int> init_count_{0};
+class CountingSink final : public IDataSourceUpdateSink {
+   public:
+    void Init(
+        Context const& /*context*/,
+        std::unordered_map<std::string, ItemDescriptor> /*data*/) override {
+        ++init_count;
+    }
+    void Upsert(Context const& /*context*/,
+                std::string /*key*/,
+                ItemDescriptor /*item*/) override {}
+    void Apply(Context const& /*context*/,
+               FlagChangeSet /*change_set*/,
+               bool /*from_cache*/) override {}
+
+    int init_count = 0;
 };
 
-struct CannedResponse {
-    int status;
-    std::string reason;
-    std::string etag;
-    std::string body;
-};
+constexpr char const* kValidBody =
+    R"({"flagA": {"version":1, "value":"test"}})";
 
-/**
- * Minimal blocking HTTP server on the loopback interface. It answers the
- * N-th request with the N-th canned response and records whether each
- * request carried an If-None-Match header.
- */
-class LocalServer {
-   public:
-    explicit LocalServer(std::vector<CannedResponse> responses)
-        : responses_(std::move(responses)),
-          acceptor_(ioc_,
-                    boost::asio::ip::tcp::endpoint(
-                        boost::asio::ip::make_address("127.0.0.1"), 0)) {
-        thread_ = std::thread([this] { Serve(); });
+network::HttpResult Ok(std::optional<std::string> etag,
+                       std::string body = kValidBody) {
+    network::HttpResult::HeadersType headers;
+    if (etag) {
+        headers.emplace("etag", *etag);
+    }
+    return {200, std::move(body), std::move(headers)};
+}
+
+// Builds a polling data source that never sends a request. The tests feed
+// responses to it directly.
+class PollingDataSourceEtagTest : public ::testing::Test {
+   protected:
+    PollingDataSourceEtagTest()
+        : logger_(logging::NullLogger()),
+          source_(std::make_shared<PollingDataSource>(
+              ClientDefaults::ServiceEndpoints(),
+              config::shared::built::DataSourceConfig<
+                  config::shared::ClientSDK>{ClientDefaults::PollingConfig(),
+                                             /* with_reasons= */ false,
+                                             /* use_report= */ false},
+              ClientDefaults::HttpProperties(),
+              ioc_.get_executor(),
+              ContextBuilder().Kind("user", "user-key").Build(),
+              sink_,
+              status_manager_,
+              logger_)) {}
+
+    void Handle(network::HttpResult res) {
+        PollingDataSourceTestPeer::HandlePollResult(*source_, std::move(res));
     }
 
-    ~LocalServer() {
-        stop_ = true;
-        // Unblock accept() with a throwaway connection.
-        try {
-            boost::asio::io_context ioc;
-            boost::asio::ip::tcp::socket s(ioc);
-            s.connect(acceptor_.local_endpoint());
-        } catch (...) {
-        }
-        thread_.join();
+    std::optional<std::string> IfNoneMatch() const {
+        return PollingDataSourceTestPeer::IfNoneMatch(*source_);
     }
 
-    std::string Url() const {
-        return "http://127.0.0.1:" +
-               std::to_string(acceptor_.local_endpoint().port());
-    }
-
-    std::vector<bool> IfNoneMatchSeen() {
-        std::lock_guard<std::mutex> lock(mutex_);
-        return if_none_match_;
-    }
+    int InitCount() const { return sink_.init_count; }
 
    private:
-    void Serve() {
-        size_t index = 0;
-        while (!stop_) {
-            boost::asio::ip::tcp::socket socket(ioc_);
-            boost::system::error_code ec;
-            acceptor_.accept(socket, ec);
-            if (ec || stop_) {
-                return;
-            }
-            boost::asio::streambuf buf;
-            boost::asio::read_until(socket, buf, "\r\n\r\n", ec);
-            if (ec) {
-                continue;
-            }
-            std::string request(boost::asio::buffers_begin(buf.data()),
-                                boost::asio::buffers_end(buf.data()));
-            std::transform(request.begin(), request.end(), request.begin(),
-                           [](unsigned char c) { return std::tolower(c); });
-            {
-                std::lock_guard<std::mutex> lock(mutex_);
-                if_none_match_.push_back(request.find("if-none-match:") !=
-                                         std::string::npos);
-            }
-            auto const& r = responses_[std::min(index, responses_.size() - 1)];
-            index++;
-            std::string out = "HTTP/1.1 " + std::to_string(r.status) + " " +
-                              r.reason + "\r\n";
-            if (!r.etag.empty()) {
-                out += "ETag: " + r.etag + "\r\n";
-            }
-            out += "Content-Type: application/json\r\n";
-            out += "Content-Length: " + std::to_string(r.body.size()) + "\r\n";
-            out += "Connection: close\r\n\r\n" + r.body;
-            boost::asio::write(socket, boost::asio::buffer(out), ec);
-            socket.shutdown(boost::asio::ip::tcp::socket::shutdown_both, ec);
-        }
-    }
-
-    std::vector<CannedResponse> responses_;
     boost::asio::io_context ioc_;
-    boost::asio::ip::tcp::acceptor acceptor_;
-    std::thread thread_;
-    std::atomic<bool> stop_{false};
-    std::mutex mutex_;
-    std::vector<bool> if_none_match_;
+    Logger logger_;
+    DataSourceStatusManager status_manager_;
+    CountingSink sink_;
+    std::shared_ptr<PollingDataSource> source_;
 };
 
 }  // namespace
 
-struct PollingRun {
-    int init_count;
-    std::vector<bool> if_none_match;
-};
+TEST_F(PollingDataSourceEtagTest, SendsEtagFromAcceptedResponse) {
+    Handle(Ok("etag-a"));
 
-// Polls the canned responses in order until `requests` requests have been seen.
-static PollingRun RunPolling(std::vector<CannedResponse> responses,
-                             size_t requests) {
-    LocalServer server(std::move(responses));
-
-    auto logger = Logger(std::make_shared<logging::ConsoleBackend>("test"));
-    auto endpoints = client_side::EndpointsBuilder()
-                         .PollingBaseUrl(server.Url())
-                         .StreamingBaseUrl(server.Url())
-                         .EventsBaseUrl(server.Url())
-                         .Build();
-    EXPECT_TRUE(endpoints);
-
-    config::shared::built::DataSourceConfig<config::shared::ClientSDK> ds_config{
-        config::shared::built::PollingConfig<config::shared::ClientSDK>{
-            std::chrono::seconds(1), "/msdk/evalx/contexts",
-            "/msdk/evalx/context", std::chrono::seconds(0)},
-        false, false};
-
-    boost::asio::io_context ioc;
-    CountingSink sink;
-    DataSourceStatusManager status_manager;
-    auto source = std::make_shared<PollingDataSource>(
-        *endpoints, ds_config,
-        config::shared::Defaults<config::shared::ClientSDK>::HttpProperties(),
-        ioc.get_executor(), ContextBuilder().Kind("user", "key").Build(), sink,
-        status_manager, logger);
-    source->Start();
-
-    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-    while (server.IfNoneMatchSeen().size() < requests &&
-           std::chrono::steady_clock::now() < deadline) {
-        ioc.run_for(std::chrono::milliseconds(100));
-    }
-
-    source->ShutdownAsync([] {});
-    ioc.poll();
-
-    return {sink.init_count_.load(), server.IfNoneMatchSeen()};
+    EXPECT_EQ(1, InitCount());
+    EXPECT_EQ(std::string{"etag-a"}, IfNoneMatch());
 }
 
-// A failed poll must not make the data source remember the ETag of the failed
-// response: the next poll would otherwise send If-None-Match for data we never
-// received, and an identical ETag on a later 200 would be discarded.
-TEST(PollingDataSourceTests, FailedPollDoesNotRememberEtag) {
-    auto run = RunPolling(
-        {
-            {500, "Internal Server Error", "\"v1\"", ""},
-            {200, "OK", "\"v1\"",
-             R"({"flagA": {"version":1, "value":"test"}})"},
-        },
-        2);
+TEST_F(PollingDataSourceEtagTest, ClearsEtagWhenAcceptedResponseHasNone) {
+    Handle(Ok("etag-a"));
+    Handle(Ok(std::nullopt));
 
-    EXPECT_EQ(1, run.init_count);
-    ASSERT_GE(run.if_none_match.size(), 2u);
-    EXPECT_FALSE(run.if_none_match[0]);
-    EXPECT_FALSE(run.if_none_match[1]) << "If-None-Match sent after a failed poll";
+    EXPECT_EQ(2, InitCount());
+    EXPECT_FALSE(IfNoneMatch().has_value());
 }
 
-// Mirrors the server-side fix in #665: when an accepted response has no ETag,
-// the previous ETag must not be sent again. A stale ETag can produce a 304
-// after the data reverts to an earlier version.
-TEST(PollingDataSourceTests, ResponseWithoutEtagClearsIfNoneMatch) {
-    auto run = RunPolling(
-        {
-            {200, "OK", "\"v1\"",
-             R"({"flagA": {"version":1, "value":"test"}})"},
-            {200, "OK", "", R"({"flagA": {"version":2, "value":"test"}})"},
-            {200, "OK", "", R"({"flagA": {"version":2, "value":"test"}})"},
-        },
-        3);
+TEST_F(PollingDataSourceEtagTest, ReplacesEtagWithNewerAcceptedEtag) {
+    Handle(Ok("etag-a"));
+    Handle(Ok("etag-b"));
 
-    ASSERT_GE(run.if_none_match.size(), 3u);
-    EXPECT_FALSE(run.if_none_match[0]);
-    EXPECT_TRUE(run.if_none_match[1]);
-    EXPECT_FALSE(run.if_none_match[2])
-        << "stale If-None-Match sent after a response without an ETag";
+    EXPECT_EQ(2, InitCount());
+    EXPECT_EQ(std::string{"etag-b"}, IfNoneMatch());
+}
+
+TEST_F(PollingDataSourceEtagTest, KeepsEtagWhenResponseIsNotModified) {
+    Handle(Ok("etag-a"));
+    Handle(network::HttpResult{304, std::nullopt, {}});
+
+    EXPECT_EQ(1, InitCount());
+    EXPECT_EQ(std::string{"etag-a"}, IfNoneMatch());
+}
+
+TEST_F(PollingDataSourceEtagTest, IgnoresEtagFromErrorResponse) {
+    Handle(Ok("etag-a"));
+    Handle(network::HttpResult{500, std::nullopt, {{"etag", "etag-b"}}});
+
+    EXPECT_EQ(std::string{"etag-a"}, IfNoneMatch());
+}
+
+TEST_F(PollingDataSourceEtagTest, IgnoresEtagFromUnparseableBody) {
+    Handle(Ok("etag-a"));
+    Handle(Ok("etag-b", "not json"));
+
+    EXPECT_EQ(1, InitCount());
+    EXPECT_EQ(std::string{"etag-a"}, IfNoneMatch());
+}
+
+TEST_F(PollingDataSourceEtagTest, IgnoresEtagFromInvalidPayload) {
+    Handle(Ok("etag-a"));
+    Handle(Ok("etag-b", R"({"potato": {}})"));
+
+    EXPECT_EQ(1, InitCount());
+    EXPECT_EQ(std::string{"etag-a"}, IfNoneMatch());
+}
+
+// An error response with an ETag must not cause a later 200 with the same
+// ETag to be skipped.
+TEST_F(PollingDataSourceEtagTest,
+       AppliesPayloadWithEtagOfEarlierErrorResponse) {
+    Handle(network::HttpResult{500, std::nullopt, {{"etag", "etag-a"}}});
+    EXPECT_FALSE(IfNoneMatch().has_value());
+
+    Handle(Ok("etag-a"));
+    EXPECT_EQ(1, InitCount());
+    EXPECT_EQ(std::string{"etag-a"}, IfNoneMatch());
 }

@@ -21,6 +21,8 @@ namespace launchdarkly::client_side::data_sources {
 class PollingDataSource
     : public IDataSource,
       public std::enable_shared_from_this<PollingDataSource> {
+    friend class PollingDataSourceTestPeer;
+
    public:
     PollingDataSource(
         config::shared::built::ServiceEndpoints const& endpoints,
