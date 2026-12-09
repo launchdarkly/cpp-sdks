@@ -12,6 +12,7 @@
 #include <launchdarkly/logging/null_logger.hpp>
 
 #include <chrono>
+#include <cmath>
 #include <optional>
 #include <utility>
 
@@ -220,6 +221,12 @@ std::unordered_map<Client::FlagKey, Value> ClientImpl::AllFlags() const {
 void ClientImpl::TrackInternal(std::string event_name,
                                std::optional<Value> data,
                                std::optional<double> metric_value) {
+    if (metric_value && !std::isfinite(*metric_value)) {
+        LD_LOG(logger_, LogLevel::kWarn)
+            << "Track method called with a non-finite metric value for event \""
+            << event_name << "\"; event was not recorded";
+        return;
+    }
     event_processor_->SendAsync(events::TrackEventParams{
         std::chrono::system_clock::now(), std::move(event_name), context_,
         std::move(data), metric_value});
@@ -340,11 +347,19 @@ EvaluationDetail<T> ClientImpl::VariationInternal(FlagKey const& key,
         ancestors->erase(key);
     }
 
+    // The flag exists, so the event has the flag version and the tracking
+    // settings. This includes a wrong-type result.
+    event.version = flag.FlagVersion().value_or(flag.Version());
+    event.require_full_event = flag.TrackEvents();
+    if (auto date = flag.DebugEventsUntilDate()) {
+        event.debug_events_until_date = events::Date{*date};
+    }
+
     if (check_type && default_value.Type() != Value::Type::kNull &&
         detail.Value().Type() != default_value.Type()) {
         auto error_reason =
             EvaluationReason(EvaluationReason::ErrorKind::kWrongType);
-        if (eval_reasons_available_) {
+        if (detailed || flag.TrackReason()) {
             event.reason = error_reason;
         }
         event_processor_->SendAsync(std::move(event));
@@ -356,12 +371,6 @@ EvaluationDetail<T> ClientImpl::VariationInternal(FlagKey const& key,
 
     if (detailed || flag.TrackReason()) {
         event.reason = detail.Reason();
-    }
-
-    event.version = flag.FlagVersion().value_or(flag.Version());
-    event.require_full_event = flag.TrackEvents();
-    if (auto date = flag.DebugEventsUntilDate()) {
-        event.debug_events_until_date = events::Date{*date};
     }
 
     event_processor_->SendAsync(std::move(event));

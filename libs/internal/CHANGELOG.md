@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.16.2](https://github.com/launchdarkly/cpp-sdks/compare/launchdarkly-cpp-internal-v0.16.1...launchdarkly-cpp-internal-v0.16.2) (2026-11-18)
+
+
+### Bug Fixes
+
+* Clear selectorless FDv2 state in client and server SDKs ([#640](https://github.com/launchdarkly/cpp-sdks/issues/640)) ([6d755d9](https://github.com/launchdarkly/cpp-sdks/commit/6d755d9160bfe2d3a299cf8c442d6516758fed54))
+
+## [0.16.1](https://github.com/launchdarkly/cpp-sdks/compare/launchdarkly-cpp-internal-v0.16.0...launchdarkly-cpp-internal-v0.16.1) (2026-11-18)
+
+
+### Bug Fixes
+
+* Use the first and last evaluation times as the summary event start and end dates ([#652](https://github.com/launchdarkly/cpp-sdks/issues/652)) ([cbb6bfa](https://github.com/launchdarkly/cpp-sdks/commit/cbb6bfae4bb39d657323d6d82f3fb93d150d647f))
+
+## [0.16.0](https://github.com/launchdarkly/cpp-sdks/compare/launchdarkly-cpp-internal-v0.15.0...launchdarkly-cpp-internal-v0.16.0) (2026-11-04)
+
+
+### Features
+
+* Add the FDv2 data source orchestrator to the client SDK ([#612](https://github.com/launchdarkly/cpp-sdks/issues/612)) ([7633334](https://github.com/launchdarkly/cpp-sdks/commit/7633334e8e7e9d01e9d573890c0bf6b9c06cd880))
+
 ## [0.15.0](https://github.com/launchdarkly/cpp-sdks/compare/launchdarkly-cpp-internal-v0.14.2...launchdarkly-cpp-internal-v0.15.0) (2026-09-24)
 
 

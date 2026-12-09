@@ -1,5 +1,55 @@
 # Changelog
 
+## [3.15.3](https://github.com/launchdarkly/cpp-sdks/compare/launchdarkly-cpp-server-v3.15.2...launchdarkly-cpp-server-v3.15.3) (2026-11-18)
+
+
+### Bug Fixes
+
+* Clear selectorless FDv2 state in client and server SDKs ([#640](https://github.com/launchdarkly/cpp-sdks/issues/640)) ([6d755d9](https://github.com/launchdarkly/cpp-sdks/commit/6d755d9160bfe2d3a299cf8c442d6516758fed54))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @launchdarkly/cpp-internal bumped from 0.16.1 to 0.16.2
+
+## [3.15.2](https://github.com/launchdarkly/cpp-sdks/compare/launchdarkly-cpp-server-v3.15.1...launchdarkly-cpp-server-v3.15.2) (2026-11-18)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @launchdarkly/cpp-internal bumped from 0.16.0 to 0.16.1
+
+## [3.15.1](https://github.com/launchdarkly/cpp-sdks/compare/launchdarkly-cpp-server-v3.15.0...launchdarkly-cpp-server-v3.15.1) (2026-11-17)
+
+
+### Bug Fixes
+
+* Default the FDv1 fallback to polling, and stop synthesizing one in contract tests ([#641](https://github.com/launchdarkly/cpp-sdks/issues/641)) ([8df0d7d](https://github.com/launchdarkly/cpp-sdks/commit/8df0d7d541cba8c5eecbd1c608bf206122162c90))
+* Record the default value in analytics events when a typed evaluation has the wrong type ([#643](https://github.com/launchdarkly/cpp-sdks/issues/643)) ([6b08881](https://github.com/launchdarkly/cpp-sdks/commit/6b08881278099495b3e6972cfdf7ed99cdca4193))
+
+## [3.15.0](https://github.com/launchdarkly/cpp-sdks/compare/launchdarkly-cpp-server-v3.14.0...launchdarkly-cpp-server-v3.15.0) (2026-11-04)
+
+
+### Features
+
+* Add the FDv2 data source orchestrator to the client SDK ([#612](https://github.com/launchdarkly/cpp-sdks/issues/612)) ([7633334](https://github.com/launchdarkly/cpp-sdks/commit/7633334e8e7e9d01e9d573890c0bf6b9c06cd880))
+
+
+### Bug Fixes
+
+* Prevent the C API from swapping track data and metric values ([#639](https://github.com/launchdarkly/cpp-sdks/issues/639)) ([b363019](https://github.com/launchdarkly/cpp-sdks/commit/b3630194b995357b85bf94285213b87a7d164f63))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @launchdarkly/cpp-internal bumped from 0.15.0 to 0.16.0
+
 ## [3.14.0](https://github.com/launchdarkly/cpp-sdks/compare/launchdarkly-cpp-server-v3.13.1...launchdarkly-cpp-server-v3.14.0) (2026-09-24)
 
 

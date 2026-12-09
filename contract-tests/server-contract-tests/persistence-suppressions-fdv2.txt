@@ -22,6 +22,11 @@ persistent data store/redis/store mode read - with data source/infinite cache - 
 persistent data store/redis/store mode read - with data source/infinite cache - ignores database when ds sends data
 persistent data store/redis/store mode read - with data source/ttl cache - ignores database until init key is set
 persistent data store/redis/store mode read - with data source/ttl cache - ignores database when ds sends data
+persistent data store/redis/client-side availability/object with mobile key false and environment ID true
+persistent data store/redis/client-side availability/object with mobile key true and environment ID false
+persistent data store/redis/client-side availability/object with both false
+persistent data store/redis/client-side availability/no object and clientSide true
+persistent data store/redis/client-side availability/no object and clientSide false
 
 persistent data store/dynamodb/read-write/initializes store when data received
 persistent data store/dynamodb/read-write/applies updates to store
@@ -42,3 +47,8 @@ persistent data store/dynamodb/store mode read - with data source/infinite cache
 persistent data store/dynamodb/store mode read - with data source/infinite cache - ignores database when ds sends data
 persistent data store/dynamodb/store mode read - with data source/ttl cache - ignores database until init key is set
 persistent data store/dynamodb/store mode read - with data source/ttl cache - ignores database when ds sends data
+persistent data store/dynamodb/client-side availability/object with mobile key false and environment ID true
+persistent data store/dynamodb/client-side availability/object with mobile key true and environment ID false
+persistent data store/dynamodb/client-side availability/object with both false
+persistent data store/dynamodb/client-side availability/no object and clientSide true
+persistent data store/dynamodb/client-side availability/no object and clientSide false
