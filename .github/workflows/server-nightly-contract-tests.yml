@@ -34,8 +34,13 @@ jobs:
             use_curl: false
           - networking: curl
             use_curl: true
+          # Only this workflow uses test-suppressions.txt: its one entry is a
+          # long-running test, which PR CI never runs. Harness v2 suppression
+          # files have no comment syntax, so the note is here. SDK-3858: the
+          # harness's evaluate request to the test service intermittently fails
+          # with a connection reset.
           - harness: v2
-            skip-from: ''
+            skip-from: -skip-from=contract-tests/server-contract-tests/test-suppressions.txt
           - harness: v3
             skip-from: -skip-from=contract-tests/server-contract-tests/test-suppressions-fdv2.txt
     env:
