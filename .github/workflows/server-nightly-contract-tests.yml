@@ -1,0 +1,212 @@
+name: libs/server-sdk nightly contract tests
+
+# Runs the server SDK contract test suites that PR CI runs (server.yml,
+# server-redis.yml and server-dynamodb.yml), with the harness's long-running
+# tests enabled. Those tests are too slow for every pull request.
+
+on:
+  schedule:
+    - cron: '0 4 * * *' # every day at 04:00 UTC
+  workflow_dispatch:
+
+jobs:
+  contract-tests:
+    name: contract tests (${{ matrix.networking }}, harness ${{ matrix.harness }})
+    runs-on: ubuntu-22.04
+    # The harness runs tests one at a time and the long-running tests are mostly
+    # wall-clock waits, so each suite runs as its own parallel job.
+    #
+    # Every SDK's nightly contract test jobs use the same 180-minute limit. It
+    # leaves headroom for a regression that makes scenarios burn their full
+    # timeouts instead of returning early, while staying well under the 6-hour
+    # default.
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        # boost and curl match server.yml's contract-tests and
+        # contract-tests-curl (harness v2) and contract-tests-fdv2 and
+        # contract-tests-fdv2-curl (harness v3).
+        networking: [boost, curl]
+        harness: [v2, v3]
+        include:
+          - networking: boost
+            use_curl: false
+          - networking: curl
+            use_curl: true
+          # Only this workflow uses test-suppressions.txt: its one entry is a
+          # long-running test, which PR CI never runs. Harness v2 suppression
+          # files have no comment syntax, so the note is here. SDK-3858: the
+          # harness's evaluate request to the test service intermittently fails
+          # with a connection reset.
+          - harness: v2
+            skip-from: -skip-from=contract-tests/server-contract-tests/test-suppressions.txt
+          - harness: v3
+            skip-from: -skip-from=contract-tests/server-contract-tests/test-suppressions-fdv2.txt
+    env:
+      TEST_SERVICE_PORT: 8123
+      TEST_SERVICE_BINARY: ./build/contract-tests/server-contract-tests/server-tests
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/ci
+        with:
+          cmake_target: server-tests
+          run_tests: false
+          use_curl: ${{ matrix.use_curl }}
+      - name: Launch test service as background task
+        run: $TEST_SERVICE_BINARY $TEST_SERVICE_PORT > /tmp/contract-test-service.log 2>&1 &
+      - name: Create JUnit output directory
+        run: mkdir -p junit
+      - name: Run contract tests ${{ matrix.harness }} (with long-running tests)
+        uses: launchdarkly/gh-actions/actions/contract-tests@contract-tests/v1
+        with:
+          test_service_port: ${{ env.TEST_SERVICE_PORT }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+          version: ${{ matrix.harness }}
+          branch: ${{ matrix.harness }}
+          debug_logging: 'true'
+          extra_params: -enable-long-running-tests ${{ matrix.skip-from }} -junit junit/contract-tests-${{ matrix.networking }}-${{ matrix.harness }}.xml
+      - name: Upload contract test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: contract-test-results-${{ matrix.networking }}-${{ matrix.harness }}
+          path: junit/
+          if-no-files-found: warn
+      - name: Upload contract test service log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: contract-test-service-log-${{ matrix.networking }}-${{ matrix.harness }}
+          path: /tmp/contract-test-service.log
+          if-no-files-found: warn
+
+  # The persistence jobs mirror server-redis.yml and server-dynamodb.yml. Each
+  # store needs its own service container, so each is a separate job.
+  contract-tests-redis:
+    name: contract tests (redis, harness ${{ matrix.harness }})
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - harness: v2
+            suppressions: contract-tests/server-contract-tests/persistence-suppressions.txt
+          - harness: v3
+            suppressions: contract-tests/server-contract-tests/persistence-suppressions-fdv2.txt
+    services:
+      redis:
+        image: redis
+        ports:
+          - 6379:6379
+    env:
+      TEST_SERVICE_PORT: 8123
+      TEST_SERVICE_BINARY: ./build/contract-tests/server-contract-tests/server-tests
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/ci
+        with:
+          cmake_target: server-tests
+          run_tests: false
+          use_redis: true
+      - name: Launch test service as background task
+        run: $TEST_SERVICE_BINARY $TEST_SERVICE_PORT > /tmp/contract-test-service.log 2>&1 &
+      - name: Create JUnit output directory
+        run: mkdir -p junit
+      - name: Run contract tests ${{ matrix.harness }} (with long-running tests)
+        uses: launchdarkly/gh-actions/actions/contract-tests@contract-tests/v1
+        with:
+          test_service_port: ${{ env.TEST_SERVICE_PORT }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+          enable_persistence_tests: true
+          version: ${{ matrix.harness }}
+          branch: ${{ matrix.harness }}
+          debug_logging: 'true'
+          # The other suites are covered by the contract-tests job, as in PR CI.
+          extra_params: -enable-long-running-tests -run=persistent.data.store -skip-from=${{ matrix.suppressions }} -junit junit/contract-tests-redis-${{ matrix.harness }}.xml
+      - name: Upload contract test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: contract-test-results-redis-${{ matrix.harness }}
+          path: junit/
+          if-no-files-found: warn
+      - name: Upload contract test service log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: contract-test-service-log-redis-${{ matrix.harness }}
+          path: /tmp/contract-test-service.log
+          if-no-files-found: warn
+
+  contract-tests-dynamodb:
+    name: contract tests (dynamodb, harness ${{ matrix.harness }})
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - harness: v2
+            suppressions: contract-tests/server-contract-tests/persistence-suppressions.txt
+          - harness: v3
+            suppressions: contract-tests/server-contract-tests/persistence-suppressions-fdv2.txt
+    services:
+      dynamodb:
+        image: amazon/dynamodb-local
+        ports:
+          - 8000:8000
+    env:
+      TEST_SERVICE_PORT: 8123
+      TEST_SERVICE_BINARY: ./build/contract-tests/server-contract-tests/server-tests
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/ci
+        with:
+          cmake_target: server-tests
+          run_tests: false
+          # AWS C++ SDK requires libcurl at link time on Linux/macOS.
+          install_curl: true
+          use_dynamodb: true
+      - name: Launch test service as background task
+        run: $TEST_SERVICE_BINARY $TEST_SERVICE_PORT > /tmp/contract-test-service.log 2>&1 &
+      - name: Create JUnit output directory
+        run: mkdir -p junit
+      - name: Run contract tests ${{ matrix.harness }} (with long-running tests)
+        uses: launchdarkly/gh-actions/actions/contract-tests@contract-tests/v1
+        with:
+          test_service_port: ${{ env.TEST_SERVICE_PORT }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+          enable_persistence_tests: true
+          version: ${{ matrix.harness }}
+          branch: ${{ matrix.harness }}
+          debug_logging: 'true'
+          # The other suites are covered by the contract-tests job, as in PR CI.
+          extra_params: -enable-long-running-tests -run=persistent.data.store -skip-from=${{ matrix.suppressions }} -junit junit/contract-tests-dynamodb-${{ matrix.harness }}.xml
+      - name: Upload contract test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: contract-test-results-dynamodb-${{ matrix.harness }}
+          path: junit/
+          if-no-files-found: warn
+      - name: Upload contract test service log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: contract-test-service-log-dynamodb-${{ matrix.harness }}
+          path: /tmp/contract-test-service.log
+          if-no-files-found: warn
+
+  notify-failure:
+    needs: [contract-tests, contract-tests-redis, contract-tests-dynamodb]
+    # Any result other than a clean pass, so a timeout or cancellation also
+    # notifies. failure() alone misses those.
+    if: ${{ always() && (needs.contract-tests.result != 'success' || needs.contract-tests-redis.result != 'success' || needs.contract-tests-dynamodb.result != 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: launchdarkly/gh-actions/actions/notify-workflow-failure@notify-workflow-failure/v0
+        with:
+          token: ${{ secrets.SLACK_APP_TOKEN }}
+          channel: '#sdks-c'
