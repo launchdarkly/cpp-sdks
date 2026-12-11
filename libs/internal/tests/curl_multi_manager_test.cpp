@@ -157,12 +157,15 @@ void UseTestCertificate(net::ssl::context* context) {
     ASSERT_TRUE(X509_gmtime_adj(X509_getm_notBefore(certificate.get()), 0));
     ASSERT_TRUE(X509_gmtime_adj(X509_getm_notAfter(certificate.get()), 3600));
     ASSERT_EQ(1, X509_set_pubkey(certificate.get(), key.get()));
-    X509_NAME* name = X509_get_subject_name(certificate.get());
+    std::unique_ptr<X509_NAME, decltype(&X509_NAME_free)> name(X509_NAME_new(),
+                                                               X509_NAME_free);
+    ASSERT_TRUE(name);
     ASSERT_EQ(
         1, X509_NAME_add_entry_by_txt(
-               name, "CN", MBSTRING_ASC,
+               name.get(), "CN", MBSTRING_ASC,
                reinterpret_cast<unsigned char const*>("localhost"), -1, -1, 0));
-    ASSERT_EQ(1, X509_set_issuer_name(certificate.get(), name));
+    ASSERT_EQ(1, X509_set_subject_name(certificate.get(), name.get()));
+    ASSERT_EQ(1, X509_set_issuer_name(certificate.get(), name.get()));
     ASSERT_NE(0, X509_sign(certificate.get(), key.get(), EVP_sha256()));
 
     ASSERT_EQ(1, SSL_CTX_use_certificate(context->native_handle(),
