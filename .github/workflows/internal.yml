@@ -18,3 +18,22 @@ jobs:
       - uses: ./.github/actions/ci
         with:
           cmake_target: launchdarkly-cpp-internal
+
+  build-test-internal-curl:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/ci
+        with:
+          cmake_target: launchdarkly-cpp-internal
+          use_curl: true
+
+  build-test-internal-mac-curl:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/ci
+        with:
+          cmake_target: launchdarkly-cpp-internal
+          platform_version: 12
+          use_curl: true
