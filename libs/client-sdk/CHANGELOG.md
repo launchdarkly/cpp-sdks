@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.13.4](https://github.com/launchdarkly/cpp-sdks/compare/launchdarkly-cpp-client-v3.13.3...launchdarkly-cpp-client-v3.13.4) (2026-12-11)
+
+
+### Bug Fixes
+
+* Drop Track calls with a NaN or infinite metric value ([#664](https://github.com/launchdarkly/cpp-sdks/issues/664)) ([64239d9](https://github.com/launchdarkly/cpp-sdks/commit/64239d94753558422e98b9d76c40563961773cbd))
+
 ## [3.13.3](https://github.com/launchdarkly/cpp-sdks/compare/launchdarkly-cpp-client-v3.13.2...launchdarkly-cpp-client-v3.13.3) (2026-11-18)
 
 

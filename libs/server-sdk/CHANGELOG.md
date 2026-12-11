@@ -1,5 +1,15 @@
 # Changelog
 
+## [3.15.4](https://github.com/launchdarkly/cpp-sdks/compare/launchdarkly-cpp-server-v3.15.3...launchdarkly-cpp-server-v3.15.4) (2026-12-11)
+
+
+### Bug Fixes
+
+* Drop Track calls with a NaN or infinite metric value ([#664](https://github.com/launchdarkly/cpp-sdks/issues/664)) ([64239d9](https://github.com/launchdarkly/cpp-sdks/commit/64239d94753558422e98b9d76c40563961773cbd))
+* Ignore a stream delete for an unknown kind of item instead of restarting the stream ([#657](https://github.com/launchdarkly/cpp-sdks/issues/657)) ([875f9f2](https://github.com/launchdarkly/cpp-sdks/commit/875f9f299dc40ae7def47d1aaa2ca9ec4552e936))
+* Keep polling for flag updates after the first poll response ([#646](https://github.com/launchdarkly/cpp-sdks/issues/646)) ([5f67e0c](https://github.com/launchdarkly/cpp-sdks/commit/5f67e0ce09c5eaa9e77bfc974e0357caab79c2b4))
+* Prevent polling from keeping a stale ETag after a response without one ([#665](https://github.com/launchdarkly/cpp-sdks/issues/665)) ([330b090](https://github.com/launchdarkly/cpp-sdks/commit/330b0909d5d0a0787da21c558e8d0cfb0e20f3ae))
+
 ## [3.15.3](https://github.com/launchdarkly/cpp-sdks/compare/launchdarkly-cpp-server-v3.15.2...launchdarkly-cpp-server-v3.15.3) (2026-11-18)
 
 
