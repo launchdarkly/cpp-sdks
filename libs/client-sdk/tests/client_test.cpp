@@ -20,7 +20,7 @@ TEST(ClientTest, ClientConstructedWithMinimalConfigAndContext) {
 
     char const* version = client.Version();
     ASSERT_TRUE(version);
-    ASSERT_STREQ(version, "3.13.3");  // {x-release-please-version}
+    ASSERT_STREQ(version, "3.13.4");  // {x-release-please-version}
 }
 
 TEST(ClientTest, AllFlagsIsEmpty) {
