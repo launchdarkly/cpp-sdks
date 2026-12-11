@@ -57,6 +57,7 @@ int main(int argc, char* argv[]) {
         srv.add_capability("all-flags-with-reasons");
         srv.add_capability("all-flags-client-side-only");
         srv.add_capability("all-flags-details-only-for-tracked-flags");
+        srv.add_capability("flag-change-listeners");
 #ifdef LD_REDIS_SUPPORT_ENABLED
         srv.add_capability("persistent-data-store-redis");
 #endif
