@@ -1671,11 +1671,18 @@ TEST(ClientTest, ShutdownDoesNotCloseSocketsOpenedAfterIt) {
     });
     ASSERT_TRUE(shutdown_latch.wait_for(5000ms));
 
-    // Destroy the client. CURL closes the socket of the stream then.
+    // Destroy the client. CURL closes the socket of the stream then. Pending
+    // operations of the client can keep it alive for a short time.
     std::weak_ptr<Client> weak_client = client;
     client.reset();
-    RunOnIoThread(runner, [] {});
+    auto const deadline = std::chrono::steady_clock::now() + 5000ms;
+    while (!weak_client.expired() &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(10ms);
+    }
     ASSERT_TRUE(weak_client.expired());
+    // The destructor can still run on the IO thread. Wait until it completes.
+    RunOnIoThread(runner, [] {});
 
     for (auto& socket : sockets) {
         boost::system::error_code ec;
