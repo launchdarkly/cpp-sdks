@@ -5,17 +5,6 @@
 #include <boost/asio/post.hpp>
 
 namespace launchdarkly::network {
-namespace {
-// CURL owns its sockets and closes them. Release the native socket, so that
-// destroying the ASIO socket does not close it. Release fails on Windows
-// versions before 8.1. On those versions, the ASIO socket closes the native
-// socket.
-void ReleaseSocket(SocketHandle* handle) {
-    boost::system::error_code ec;
-    handle->release(ec);
-}
-}  // namespace
-
 std::shared_ptr<CurlMultiManager> CurlMultiManager::create(
     boost::asio::any_io_executor executor) {
     // Can't use make_shared because constructor is private
@@ -53,19 +42,22 @@ CurlMultiManager::~CurlMultiManager() {
             }
         }
 
-        // curl_multi_cleanup can call the callbacks, which use members that
-        // are destroyed before multi_handle_. Clean up now, without callbacks.
+        // The multi_handle_ deleter calls curl_multi_cleanup after sockets_
+        // and timer_ are destroyed. curl_multi_cleanup can call the socket and
+        // timer callbacks, which use those members. Remove the callbacks.
         curl_multi_setopt(multi_handle_.get(), CURLMOPT_SOCKETFUNCTION,
                           nullptr);
         curl_multi_setopt(multi_handle_.get(), CURLMOPT_TIMERFUNCTION, nullptr);
 
-        // curl_multi_cleanup closes the sockets that CURL keeps open.
+        // curl_multi_cleanup closes the sockets that CURL still has open.
+        // Release the sockets from ASIO, so that the sockets_ destructor does
+        // not close them too. Ignore errors, as in socket_callback.
         for (auto& [sockfd, socket_info] : sockets_) {
             if (socket_info.handle) {
-                ReleaseSocket(socket_info.handle.get());
+                boost::system::error_code ec;
+                socket_info.handle->release(ec);
             }
         }
-        multi_handle_.reset();
     }
 }
 
@@ -127,12 +119,17 @@ int CurlMultiManager::socket_callback(CURL* easy,
     manager->reset_read_timeout(easy);
 
     if (what == CURL_POLL_REMOVE) {
-        // CURL can keep the socket open for a later transfer or for its own
-        // use. Stop monitoring the socket, but do not close it.
+        // Stop watching the socket, but leave it open. CURL owns the socket.
+        // CURL can use the socket again, and CURL closes it later.
         if (const auto it = manager->sockets_.find(s);
             it != manager->sockets_.end()) {
             if (it->second.handle) {
-                ReleaseSocket(it->second.handle.get());
+                // Without release, the erase below closes the socket. release
+                // fails only on Windows before 8.1. There, the erase still
+                // closes the socket. Nothing can prevent that, so ignore the
+                // error.
+                boost::system::error_code ec;
+                it->second.handle->release(ec);
             }
             manager->sockets_.erase(it);
         }
