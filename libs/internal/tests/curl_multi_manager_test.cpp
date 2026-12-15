@@ -293,7 +293,10 @@ size_t AppendBody(char* data, size_t size, size_t count, void* userp) {
 class CurlMultiManagerTest : public ::testing::Test {
    protected:
     void TearDown() override {
-        RunOnIoThread([this] { manager_.reset(); });
+        RunOnIoThread([this] {
+            manager_.reset();
+            easy_.reset();
+        });
         ioc_.stop();
         if (thread_.joinable()) {
             thread_.join();
@@ -320,12 +323,14 @@ class CurlMultiManagerTest : public ::testing::Test {
     }
 
     // Runs a GET request on the manager. If close_recorder is not null, it
-    // records the closes of the sockets of the request.
+    // records the closes of the sockets of the request. The handle of the
+    // request goes in easy_.
     std::future<Response> StartGet(CloseRecorder* close_recorder = nullptr) {
         auto promise = std::make_shared<std::promise<Response>>();
         auto future = promise->get_future();
         net::post(ioc_, [this, promise, close_recorder] {
             std::shared_ptr<CURL> easy(curl_easy_init(), curl_easy_cleanup);
+            easy_ = easy;
             auto body = std::make_shared<std::string>();
             curl_easy_setopt(easy.get(), CURLOPT_URL, url_.c_str());
             // The TLS test server uses a self-signed certificate.
@@ -387,6 +392,8 @@ class CurlMultiManagerTest : public ::testing::Test {
     std::unique_ptr<TestServer> server_;
     std::unique_ptr<TlsTestServer> tls_server_;
     std::string url_;
+    // The handle of the last request. Use it only on the IO thread.
+    std::shared_ptr<CURL> easy_;
     std::shared_ptr<CurlMultiManager> manager_;
     std::thread thread_;
 };
@@ -448,6 +455,44 @@ TEST_F(CurlMultiManagerTest, ClosesConnectionInTlsShutdownWhenDestroyed) {
     auto const response = Get(&close_recorder);
     EXPECT_EQ(CURLE_OK, response.code) << curl_easy_strerror(response.code);
     EXPECT_EQ("ok", response.body);
+
+    RunOnIoThread([this] { manager_.reset(); });
+
+    EXPECT_EQ(std::vector<int>{0}, close_recorder.Results());
+}
+
+TEST_F(CurlMultiManagerTest, RemoveHandleClosesActiveConnection) {
+    Start(ServerMode::kNoResponse);
+    CloseRecorder close_recorder;
+
+    auto response = StartGet(&close_recorder);
+    ASSERT_TRUE(WaitFor([this] { return server_->ReceivedRequests() == 1; }));
+
+    RunOnIoThread([this] { manager_->remove_handle(easy_); });
+
+    EXPECT_EQ(std::vector<int>{0}, close_recorder.Results());
+
+    // The manager destroys the callback without a call, so the promise of the
+    // request breaks.
+    RunOnIoThread([] {});
+    ASSERT_EQ(std::future_status::ready,
+              response.wait_for(std::chrono::seconds(0)));
+    EXPECT_THROW(response.get(), std::future_error);
+}
+
+TEST_F(CurlMultiManagerTest, RemoveHandleIgnoresCompletedTransfer) {
+    Start(ServerMode::kKeepConnection);
+    CloseRecorder close_recorder;
+
+    auto const response = Get(&close_recorder);
+    EXPECT_EQ(CURLE_OK, response.code) << curl_easy_strerror(response.code);
+
+    RunOnIoThread([this] { manager_->remove_handle(easy_); });
+
+    // CURL keeps the idle connection, and a later request uses it.
+    EXPECT_TRUE(close_recorder.Results().empty());
+    EXPECT_EQ(CURLE_OK, Get().code);
+    EXPECT_EQ(1, server_->AcceptedConnections());
 
     RunOnIoThread([this] { manager_.reset(); });
 

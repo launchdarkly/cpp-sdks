@@ -8,9 +8,6 @@
 #include "parser.hpp"
 
 #include <curl/curl.h>
-#ifndef _WIN32
-#include <sys/socket.h>
-#endif
 #include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <boost/beast/http/string_body.hpp>
@@ -83,7 +80,6 @@ class CurlClient final : public Client,
         // thread need to be mutex protected.
         std::mutex mutex_;
         std::atomic<bool> shutting_down_;
-        std::atomic<curl_socket_t> curl_socket_;
         // End mutex protected items.
         std::optional<Callbacks> callbacks_;
 
@@ -191,41 +187,9 @@ class CurlClient final : public Client,
 
         bool is_shutting_down() { return shutting_down_; }
 
-        void set_curl_socket(curl_socket_t curl_socket) {
-            std::lock_guard lock(mutex_);
-            curl_socket_ = curl_socket;
-        }
-
-        void abort_transfer() {
-            std::lock_guard lock(mutex_);
-            if (shutting_down_) {
-                return;
-            }
-            if (curl_socket_ != CURL_SOCKET_BAD) {
-                // Shut down the socket, but do not close it. CURL owns the
-                // socket. CURL reads the end of the stream, ends the transfer,
-                // and closes the socket.
-#ifdef _WIN32
-                ::shutdown(curl_socket_, SD_BOTH);
-#else
-                ::shutdown(curl_socket_, SHUT_RDWR);
-#endif
-                curl_socket_ = CURL_SOCKET_BAD;
-            }
-        }
-
         void shutdown() {
             std::lock_guard lock(mutex_);
             shutting_down_ = true;
-            if (curl_socket_ != CURL_SOCKET_BAD) {
-                // Shut down the socket, but do not close it. CURL owns the
-                // socket, and closes it.
-#ifdef _WIN32
-                ::shutdown(curl_socket_, SD_BOTH);
-#else
-                ::shutdown(curl_socket_, SHUT_RDWR);
-#endif
-            }
         }
 
         RequestContext(std::string url,
@@ -237,7 +201,6 @@ class CurlClient final : public Client,
                        std::optional<std::string> proxy_url,
                        bool skip_verify_peer)
             : shutting_down_(false),
-              curl_socket_(CURL_SOCKET_BAD),
               last_download_amount(0),
               req(std::move(req)),
               url(std::move(url)),
@@ -283,10 +246,11 @@ class CurlClient final : public Client,
 
    private:
     void do_run();
+    void do_restart(std::string const& reason);
     void do_shutdown(std::function<void()> const& completion);
     void async_backoff(std::string const& reason);
     void on_backoff(boost::system::error_code const& ec);
-    static void PerformRequestWithMulti(
+    static std::shared_ptr<CURL> PerformRequestWithMulti(
         std::shared_ptr<CurlMultiManager> multi_manager,
         std::shared_ptr<RequestContext> context);
 
@@ -298,10 +262,6 @@ class CurlClient final : public Client,
                                  size_t size,
                                  size_t nitems,
                                  void* userdata);
-    static curl_socket_t OpenSocketCallback(
-        void* clientp,
-        curlsocktype purpose,
-        const struct curl_sockaddr* address);
 
     void log_message(std::string const& message);
     void report_error(Error error);
@@ -331,6 +291,9 @@ class CurlClient final : public Client,
     bool use_https_;
     boost::asio::steady_timer backoff_timer_;
     std::shared_ptr<CurlMultiManager> multi_manager_;
+    // The CURL handle of the last transfer that do_run started. It expires
+    // after the transfer ends. Use it only on the executor.
+    std::weak_ptr<CURL> transfer_;
 
     Backoff backoff_;
 };

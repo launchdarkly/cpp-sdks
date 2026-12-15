@@ -78,14 +78,22 @@ void CurlClient::async_connect() {
 }
 
 void CurlClient::async_restart(std::string const& reason) {
-    boost::asio::post(backoff_timer_.get_executor(), [self = shared_from_this(),
-                                                      reason]() {
-        // Shut down the socket to abort the current transfer. CURL ends the
-        // transfer and calls the completion handler, which starts the backoff
-        // and the reconnection.
-        self->log_message("async_restart: aborting transfer due to " + reason);
-        self->request_context_->abort_transfer();
-    });
+    boost::asio::post(
+        backoff_timer_.get_executor(),
+        [self = shared_from_this(), reason]() { self->do_restart(reason); });
+}
+
+void CurlClient::do_restart(std::string const& reason) {
+    if (request_context_->is_shutting_down()) {
+        return;
+    }
+    log_message("async_restart: aborting transfer due to " + reason);
+    // Stop the transfer through CURL. CURL then does not call the completion
+    // callback of the transfer, so start the backoff and the reconnection here.
+    if (auto const transfer = transfer_.lock()) {
+        multi_manager_->remove_handle(transfer);
+    }
+    async_backoff(reason);
 }
 
 void CurlClient::do_run() {
@@ -169,7 +177,7 @@ void CurlClient::do_run() {
             }
         }));
     // Start request using CURL multi (non-blocking)
-    PerformRequestWithMulti(multi_manager_, ctx);
+    transfer_ = PerformRequestWithMulti(multi_manager_, ctx);
 }
 
 void CurlClient::async_backoff(std::string const& reason) {
@@ -313,8 +321,6 @@ bool CurlClient::SetupCurlOptions(CURL* curl,
     CURL_SETOPT_CHECK(curl, CURLOPT_WRITEDATA, &context);
     CURL_SETOPT_CHECK(curl, CURLOPT_HEADERFUNCTION, HeaderCallback);
     CURL_SETOPT_CHECK(curl, CURLOPT_HEADERDATA, &context);
-    CURL_SETOPT_CHECK(curl, CURLOPT_OPENSOCKETFUNCTION, OpenSocketCallback);
-    CURL_SETOPT_CHECK(curl, CURLOPT_OPENSOCKETDATA, &context);
 
     // Follow redirects
     CURL_SETOPT_CHECK(curl, CURLOPT_FOLLOWLOCATION, 1L);
@@ -361,26 +367,6 @@ int CurlClient::ProgressCallback(void* clientp,
     }
 
     return kCurlTransferContinue;
-}
-
-// Handle the curl socket opening.
-//
-// https://curl.se/libcurl/c/CURLOPT_OPENSOCKETFUNCTION.html
-curl_socket_t CurlClient::OpenSocketCallback(void* clientp,
-                                             curlsocktype purpose,
-                                             curl_sockaddr const* address) {
-    auto* context = static_cast<RequestContext*>(clientp);
-
-    // Create the socket
-    curl_socket_t sockfd =
-        socket(address->family, address->socktype, address->protocol);
-
-    // Store it, so that a restart or a shutdown can shut it down
-    if (sockfd != CURL_SOCKET_BAD) {
-        context->set_curl_socket(sockfd);
-    }
-
-    return sockfd;
 }
 
 // Callback for writing response data
@@ -513,11 +499,11 @@ size_t CurlClient::HeaderCallback(char const* buffer,
     return total_size;
 }
 
-void CurlClient::PerformRequestWithMulti(
+std::shared_ptr<CURL> CurlClient::PerformRequestWithMulti(
     std::shared_ptr<CurlMultiManager> multi_manager,
     std::shared_ptr<RequestContext> context) {
     if (context->is_shutting_down()) {
-        return;
+        return nullptr;
     }
 
     // Initialize parser for new connection (last_event_id is tracked
@@ -532,11 +518,11 @@ void CurlClient::PerformRequestWithMulti(
     std::shared_ptr<CURL> curl(curl_easy_init(), curl_easy_cleanup);
     if (!curl) {
         if (context->is_shutting_down()) {
-            return;
+            return nullptr;
         }
 
         context->backoff("failed to initialize CURL");
-        return;
+        return nullptr;
     }
 
     curl_slist* headers = nullptr;
@@ -545,11 +531,11 @@ void CurlClient::PerformRequestWithMulti(
         // logged the error)
 
         if (context->is_shutting_down()) {
-            return;
+            return nullptr;
         }
 
         context->backoff("failed to set CURL options");
-        return;
+        return nullptr;
     }
 
     // Add handle to multi manager for async processing
@@ -661,6 +647,7 @@ void CurlClient::PerformRequestWithMulti(
             }
         },
         context->read_timeout);
+    return curl;
 }
 
 void CurlClient::async_shutdown(std::function<void()> completion) {
@@ -673,6 +660,11 @@ void CurlClient::async_shutdown(std::function<void()> completion) {
 
 void CurlClient::do_shutdown(std::function<void()> const& completion) {
     request_context_->shutdown();
+    // Stop the transfer now. Without this, the transfer continues until a CURL
+    // callback sees the shutdown.
+    if (auto const transfer = transfer_.lock()) {
+        multi_manager_->remove_handle(transfer);
+    }
     backoff_timer_.cancel();
 
     if (completion) {

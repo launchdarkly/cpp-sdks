@@ -404,10 +404,28 @@ void CurlMultiManager::reset_read_timeout(CURL* easy) {
     }
 }
 
+void CurlMultiManager::remove_handle(const std::shared_ptr<CURL>& easy) {
+    // The removed callback is destroyed without a call.
+    remove_transfer(easy.get());
+}
+
 void CurlMultiManager::handle_read_timeout(CURL* easy) {
-    CompletionCallback callback;
+    auto removed = remove_transfer(easy);
+    if (!removed || !removed->callback) {
+        return;
+    }
+
+    // Invoke completion callback with read timeout result
+    boost::asio::post(executor_, [callback = std::move(removed->callback),
+                                  handle = std::move(removed->handle)]() {
+        callback(handle, Result::FromReadTimeout());
+    });
+}
+
+std::optional<CurlMultiManager::RemovedTransfer>
+CurlMultiManager::remove_transfer(CURL* easy) {
+    RemovedTransfer removed;
     curl_slist* headers = nullptr;
-    std::shared_ptr<CURL> handle;
 
     {
         std::lock_guard lock(mutex_);
@@ -415,11 +433,11 @@ void CurlMultiManager::handle_read_timeout(CURL* easy) {
         // Check if handle still exists
         auto it = callbacks_.find(easy);
         if (it == callbacks_.end()) {
-            return; // Handle already completed
+            return std::nullopt; // Handle already completed
         }
 
         // Get and remove callback
-        callback = std::move(it->second);
+        removed.callback = std::move(it->second);
         callbacks_.erase(it);
 
         // Get and remove headers
@@ -432,7 +450,7 @@ void CurlMultiManager::handle_read_timeout(CURL* easy) {
         // Get and remove handle
         if (auto handle_it = handles_.find(easy);
             handle_it != handles_.end()) {
-            handle = handle_it->second;
+            removed.handle = handle_it->second;
             handles_.erase(handle_it);
         }
 
@@ -452,13 +470,7 @@ void CurlMultiManager::handle_read_timeout(CURL* easy) {
         curl_slist_free_all(headers);
     }
 
-    // Invoke completion callback with read timeout result
-    if (callback) {
-        boost::asio::post(executor_, [callback = std::move(callback),
-                              handle]() {
-                              callback(handle, Result::FromReadTimeout());
-                          });
-    }
+    return removed;
 }
 } // namespace launchdarkly::network
 
