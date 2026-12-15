@@ -226,7 +226,7 @@ An example is included in `examples/hello-cpp-server-otel`.
 Learn more
 -----------
 
-Read our [documentation](https://docs.launchdarkly.com) for in-depth instructions on configuring and using LaunchDarkly.
+Read our [documentation](https://launchdarkly.com/docs/home?utm_source=github&utm_medium=sdk_readme&utm_campaign=devrel&utm_term=cpp_sdk&utm_content=cpp_sdks_readme) for in-depth instructions on configuring and using LaunchDarkly.
 You can also head straight to
 the [complete reference guide for this SDK][reference-guide].
 
@@ -265,12 +265,12 @@ About LaunchDarkly
     access to more features than users in the ‘silver’ plan). Disable parts of your application to facilitate
     maintenance, without taking everything offline.
 * LaunchDarkly provides feature flag SDKs for a wide variety of languages and technologies.
-  Read [our documentation](https://docs.launchdarkly.com/docs) for a complete list.
+  Read [our documentation](https://launchdarkly.com/docs/home?utm_source=github&utm_medium=sdk_readme&utm_campaign=devrel&utm_term=cpp_sdk&utm_content=cpp_sdks_readme) for a complete list.
 * Explore LaunchDarkly
-  * [launchdarkly.com](https://www.launchdarkly.com/ "LaunchDarkly Main Website") for more information
-  * [docs.launchdarkly.com](https://docs.launchdarkly.com/  "LaunchDarkly Documentation") for our documentation and
+  * [launchdarkly.com](https://launchdarkly.com/?utm_source=github&utm_medium=sdk_readme&utm_campaign=devrel&utm_term=cpp_sdk&utm_content=cpp_sdks_readme "LaunchDarkly Main Website") for more information
+  * [docs.launchdarkly.com](https://launchdarkly.com/docs/home?utm_source=github&utm_medium=sdk_readme&utm_campaign=devrel&utm_term=cpp_sdk&utm_content=cpp_sdks_readme  "LaunchDarkly Documentation") for our documentation and
     SDK reference guides
   * [apidocs.launchdarkly.com](https://apidocs.launchdarkly.com/  "LaunchDarkly API Documentation") for our API
     documentation
-  * [blog.launchdarkly.com](https://blog.launchdarkly.com/  "LaunchDarkly Blog Documentation") for the latest product
+  * [blog.launchdarkly.com](https://launchdarkly.com/blog?utm_source=github&utm_medium=sdk_readme&utm_campaign=devrel&utm_term=cpp_sdk&utm_content=cpp_sdks_readme  "LaunchDarkly Blog Documentation") for the latest product
     updates

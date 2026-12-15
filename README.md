@@ -173,8 +173,8 @@ target_link_libraries(your-app PRIVATE launchdarkly::launchdarkly-cpp-client)
 
 ## LaunchDarkly overview
 
-[LaunchDarkly](https://www.launchdarkly.com) is a feature management platform that serves trillions of feature flags
-daily to help teams build better software, faster. [Get started](https://docs.launchdarkly.com/home/getting-started)
+[LaunchDarkly](https://launchdarkly.com/?utm_source=github&utm_medium=sdk_readme&utm_campaign=devrel&utm_term=cpp_sdk&utm_content=cpp_sdks_readme) is a feature management platform that serves trillions of feature flags
+daily to help teams build better software, faster. [Get started](https://launchdarkly.com/docs/home/getting-started?utm_source=github&utm_medium=sdk_readme&utm_campaign=devrel&utm_term=cpp_sdk&utm_content=cpp_sdks_readme)
 using LaunchDarkly today!
 
 [![Twitter Follow](https://img.shields.io/twitter/follow/launchdarkly.svg?style=social&label=Follow&maxAge=2592000)](https://twitter.com/intent/follow?screen_name=launchdarkly)
@@ -205,14 +205,14 @@ our [contributing guidelines](CONTRIBUTING.md) for instructions on how to contri
       access to more features than users in the ‘silver’ plan). Disable parts of your application to facilitate
       maintenance, without taking everything offline.
 - LaunchDarkly provides feature flag SDKs for a wide variety of languages and technologies.
-  Read [our documentation](https://docs.launchdarkly.com/sdk) for a complete list.
+  Read [our documentation](https://launchdarkly.com/docs/sdk?utm_source=github&utm_medium=sdk_readme&utm_campaign=devrel&utm_term=cpp_sdk&utm_content=cpp_sdks_readme) for a complete list.
 - Explore LaunchDarkly
-    - [launchdarkly.com](https://www.launchdarkly.com/ 'LaunchDarkly Main Website') for more information
-    - [docs.launchdarkly.com](https://docs.launchdarkly.com/ 'LaunchDarkly Documentation') for our documentation and SDK
+    - [launchdarkly.com](https://launchdarkly.com/?utm_source=github&utm_medium=sdk_readme&utm_campaign=devrel&utm_term=cpp_sdk&utm_content=cpp_sdks_readme 'LaunchDarkly Main Website') for more information
+    - [docs.launchdarkly.com](https://launchdarkly.com/docs/home?utm_source=github&utm_medium=sdk_readme&utm_campaign=devrel&utm_term=cpp_sdk&utm_content=cpp_sdks_readme 'LaunchDarkly Documentation') for our documentation and SDK
       reference guides
     - [apidocs.launchdarkly.com](https://apidocs.launchdarkly.com/ 'LaunchDarkly API Documentation') for our API
       documentation
-    - [blog.launchdarkly.com](https://blog.launchdarkly.com/ 'LaunchDarkly Blog Documentation') for the latest product
+    - [blog.launchdarkly.com](https://launchdarkly.com/blog?utm_source=github&utm_medium=sdk_readme&utm_campaign=devrel&utm_term=cpp_sdk&utm_content=cpp_sdks_readme 'LaunchDarkly Blog Documentation') for the latest product
       updates
 
 [//]: # 'libs/common'
