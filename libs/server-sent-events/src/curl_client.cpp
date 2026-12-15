@@ -80,9 +80,9 @@ void CurlClient::async_connect() {
 void CurlClient::async_restart(std::string const& reason) {
     boost::asio::post(backoff_timer_.get_executor(), [self = shared_from_this(),
                                                       reason]() {
-        // Close the socket to abort the current transfer.
-        // CURL will detect the error and call the completion
-        // handler, which will trigger backoff and reconnection.
+        // Shut down the socket to abort the current transfer. CURL ends the
+        // transfer and calls the completion handler, which starts the backoff
+        // and the reconnection.
         self->log_message("async_restart: aborting transfer due to " + reason);
         self->request_context_->abort_transfer();
     });
@@ -375,7 +375,7 @@ curl_socket_t CurlClient::OpenSocketCallback(void* clientp,
     curl_socket_t sockfd =
         socket(address->family, address->socktype, address->protocol);
 
-    // Store it so we can close it during shutdown
+    // Store it, so that a restart or a shutdown can shut it down
     if (sockfd != CURL_SOCKET_BAD) {
         context->set_curl_socket(sockfd);
     }

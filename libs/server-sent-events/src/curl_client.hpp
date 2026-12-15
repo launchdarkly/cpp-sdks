@@ -8,6 +8,9 @@
 #include "parser.hpp"
 
 #include <curl/curl.h>
+#ifndef _WIN32
+#include <sys/socket.h>
+#endif
 #include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <boost/beast/http/string_body.hpp>
@@ -199,10 +202,13 @@ class CurlClient final : public Client,
                 return;
             }
             if (curl_socket_ != CURL_SOCKET_BAD) {
+                // Shut down the socket, but do not close it. CURL owns the
+                // socket. CURL reads the end of the stream, ends the transfer,
+                // and closes the socket.
 #ifdef _WIN32
-                closesocket(curl_socket_);
+                ::shutdown(curl_socket_, SD_BOTH);
 #else
-                close(curl_socket_);
+                ::shutdown(curl_socket_, SHUT_RDWR);
 #endif
                 curl_socket_ = CURL_SOCKET_BAD;
             }
@@ -212,10 +218,12 @@ class CurlClient final : public Client,
             std::lock_guard lock(mutex_);
             shutting_down_ = true;
             if (curl_socket_ != CURL_SOCKET_BAD) {
+                // Shut down the socket, but do not close it. CURL owns the
+                // socket, and closes it.
 #ifdef _WIN32
-                closesocket(curl_socket_);
+                ::shutdown(curl_socket_, SD_BOTH);
 #else
-                close(curl_socket_);
+                ::shutdown(curl_socket_, SHUT_RDWR);
 #endif
             }
         }
