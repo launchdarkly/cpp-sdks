@@ -28,6 +28,7 @@ using namespace launchdarkly::client_side;
 namespace {
 
 constexpr char kFlagKey[] = "wrong-type-flag";
+constexpr char kNullValueFlagKey[] = "null-value-flag";
 
 /* Returns the same flag data for every context. */
 class FlagDataPersistence : public IPersistence {
@@ -151,6 +152,19 @@ std::string StringFlagData(bool track_reason) {
            (track_reason ? "true" : "false") + "}}";
 }
 
+/* The cached data for a tracked flag with no value and no variation. A
+ * flag that is off with no off variation set produces this payload. */
+std::string NullValueFlagData(bool omit_value) {
+    std::string data = std::string(R"({")") + kNullValueFlagKey +
+                       R"(":{"version":50,"flagVersion":5,)";
+    if (!omit_value) {
+        data += R"("value":null,)";
+    }
+    data += R"("reason":{"kind":"OFF"},"trackEvents":true)";
+    data += "}}";
+    return data;
+}
+
 /* A client that has the flag data, does not connect for flags, and sends
  * its events to the server. */
 std::unique_ptr<Client> MakeClient(EventServer const& server,
@@ -209,6 +223,36 @@ void ExpectWrongTypeEvents(boost::json::array const& events,
     EXPECT_FALSE(counter.contains("unknown"));
 }
 
+void ExpectNullValueEvents(boost::json::array const& events,
+                           boost::json::value const& default_value,
+                           bool with_reason) {
+    auto const* feature = FindEvent(events, "feature");
+    ASSERT_NE(feature, nullptr) << boost::json::serialize(events);
+    EXPECT_EQ(feature->at("key"), kNullValueFlagKey);
+    EXPECT_EQ(feature->at("version"), 5);
+    EXPECT_EQ(feature->at("value"), default_value);
+    EXPECT_EQ(feature->at("default"), default_value);
+    EXPECT_FALSE(feature->contains("variation"));
+    if (with_reason) {
+        EXPECT_EQ(feature->at("reason"),
+                  boost::json::parse(R"({"kind":"OFF"})"));
+    } else {
+        EXPECT_FALSE(feature->contains("reason"));
+    }
+
+    auto const* summary = FindEvent(events, "summary");
+    ASSERT_NE(summary, nullptr) << boost::json::serialize(events);
+    auto const& counters =
+        summary->at("features").at(kNullValueFlagKey).at("counters").as_array();
+    ASSERT_EQ(counters.size(), 1);
+    auto const& counter = counters[0].as_object();
+    EXPECT_EQ(counter.at("value"), default_value);
+    EXPECT_EQ(counter.at("version"), 5);
+    EXPECT_EQ(counter.at("count"), 1);
+    EXPECT_FALSE(counter.contains("variation"));
+    EXPECT_FALSE(counter.contains("unknown"));
+}
+
 }  // namespace
 
 TEST(WrongTypeEventsTest, EventHasTheDefaultValueAndTheFlagVersion) {
@@ -249,4 +293,45 @@ TEST(WrongTypeEventsTest, EventHasTheWrongTypeReasonWhenTheFlagTracksReasons) {
     auto events = server.NextPayload();
     ASSERT_TRUE(events);
     ExpectWrongTypeEvents(*events, 2.5, true);
+}
+
+TEST(NullValueEventsTest, JsonVariationReturnsTheDefaultValue) {
+    EventServer server;
+    auto client = MakeClient(server, NullValueFlagData(false));
+
+    EXPECT_EQ(client->JsonVariation(kNullValueFlagKey, Value("default")),
+              Value("default"));
+    client->FlushAsync();
+
+    auto events = server.NextPayload();
+    ASSERT_TRUE(events);
+    ExpectNullValueEvents(*events, "default", false);
+}
+
+TEST(NullValueEventsTest, JsonVariationDetailReturnsTheDefaultValue) {
+    EventServer server;
+    auto client = MakeClient(server, NullValueFlagData(false));
+
+    auto detail = client->JsonVariationDetail(kNullValueFlagKey, Value(3.0));
+    EXPECT_EQ(detail.Value(), Value(3.0));
+    EXPECT_EQ(detail.VariationIndex(), std::nullopt);
+    EXPECT_EQ(detail.Reason(), EvaluationReason::Off());
+    client->FlushAsync();
+
+    auto events = server.NextPayload();
+    ASSERT_TRUE(events);
+    ExpectNullValueEvents(*events, 3.0, true);
+}
+
+TEST(NullValueEventsTest, OmittedValueBehavesLikeNullValue) {
+    EventServer server;
+    auto client = MakeClient(server, NullValueFlagData(true));
+
+    EXPECT_EQ(client->JsonVariation(kNullValueFlagKey, Value(true)),
+              Value(true));
+    client->FlushAsync();
+
+    auto events = server.NextPayload();
+    ASSERT_TRUE(events);
+    ExpectNullValueEvents(*events, true, false);
 }

@@ -366,7 +366,10 @@ EvaluationDetail<T> ClientImpl::VariationInternal(FlagKey const& key,
         return EvaluationDetail<T>(default_value, std::nullopt, error_reason);
     }
 
-    event.value = detail.Value();
+    Value const& value =
+        detail.Value().IsNull() ? default_value : detail.Value();
+
+    event.value = value;
     event.variation = detail.VariationIndex();
 
     if (detailed || flag.TrackReason()) {
@@ -375,8 +378,7 @@ EvaluationDetail<T> ClientImpl::VariationInternal(FlagKey const& key,
 
     event_processor_->SendAsync(std::move(event));
 
-    return EvaluationDetail<T>(detail.Value(), detail.VariationIndex(),
-                               detail.Reason());
+    return EvaluationDetail<T>(value, detail.VariationIndex(), detail.Reason());
 }
 
 EvaluationDetail<bool> ClientImpl::BoolVariationDetail(
