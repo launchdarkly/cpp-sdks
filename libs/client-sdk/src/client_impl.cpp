@@ -366,11 +366,6 @@ EvaluationDetail<T> ClientImpl::VariationInternal(FlagKey const& key,
         return EvaluationDetail<T>(default_value, std::nullopt, error_reason);
     }
 
-    // A null flag value means that the flag has no value. One cause is a
-    // flag that is off with no off variation set. The application must
-    // receive the default value. The event and the summary counter must
-    // record that same default value. Keep the variation index and the
-    // reason from the flag payload.
     Value const& value =
         detail.Value().IsNull() ? default_value : detail.Value();
 
