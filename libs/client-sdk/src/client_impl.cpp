@@ -366,7 +366,15 @@ EvaluationDetail<T> ClientImpl::VariationInternal(FlagKey const& key,
         return EvaluationDetail<T>(default_value, std::nullopt, error_reason);
     }
 
-    event.value = detail.Value();
+    // A null flag value means that the flag has no value. One cause is a
+    // flag that is off with no off variation set. The application must
+    // receive the default value. The event and the summary counter must
+    // record that same default value. Keep the variation index and the
+    // reason from the flag payload.
+    Value const& value =
+        detail.Value().IsNull() ? default_value : detail.Value();
+
+    event.value = value;
     event.variation = detail.VariationIndex();
 
     if (detailed || flag.TrackReason()) {
@@ -375,8 +383,7 @@ EvaluationDetail<T> ClientImpl::VariationInternal(FlagKey const& key,
 
     event_processor_->SendAsync(std::move(event));
 
-    return EvaluationDetail<T>(detail.Value(), detail.VariationIndex(),
-                               detail.Reason());
+    return EvaluationDetail<T>(value, detail.VariationIndex(), detail.Reason());
 }
 
 EvaluationDetail<bool> ClientImpl::BoolVariationDetail(
