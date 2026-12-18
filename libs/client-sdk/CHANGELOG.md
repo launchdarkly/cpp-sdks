@@ -1,5 +1,21 @@
 # Changelog
 
+## [3.13.4](https://github.com/launchdarkly/cpp-sdks/compare/launchdarkly-cpp-client-v3.13.3...launchdarkly-cpp-client-v3.13.4) (2026-12-18)
+
+
+### Bug Fixes
+
+* Drop Track calls with a NaN or infinite metric value ([#664](https://github.com/launchdarkly/cpp-sdks/issues/664)) ([64239d9](https://github.com/launchdarkly/cpp-sdks/commit/64239d94753558422e98b9d76c40563961773cbd))
+* Return the default value for a flag that has no value ([#677](https://github.com/launchdarkly/cpp-sdks/issues/677)) ([c9c55bb](https://github.com/launchdarkly/cpp-sdks/commit/c9c55bbf29a89e61b4193798de26d0ea667db238))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @launchdarkly/cpp-internal bumped from 0.16.2 to 0.16.3
+    * @launchdarkly/cpp-sse-client bumped from 0.8.0 to 0.8.1
+
 ## [3.13.3](https://github.com/launchdarkly/cpp-sdks/compare/launchdarkly-cpp-client-v3.13.2...launchdarkly-cpp-client-v3.13.3) (2026-11-18)
 
 
