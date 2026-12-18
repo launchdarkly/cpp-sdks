@@ -1,6 +1,9 @@
 # The SDK's store integrations are read-only sources for the Lazy Load data
 # system, so it can't write data it receives back to the store.
 persistent data store/redis/read-write/initializes store when data received
+persistent data store/redis/read-write/full data set without segments clears stored segments
+persistent data store/redis/read-write/full data set with no items clears every stored kind
+persistent data store/redis/read-write/daemon-mode client does not serve a segment a full data set removed
 persistent data store/redis/read-write/applies updates to store
 persistent data store/redis/read-write/data source updates respect versioning
 persistent data store/redis/read-write/data source deletions respect versioning
@@ -18,6 +21,9 @@ persistent data store/redis/client-side availability/object with both false
 persistent data store/redis/client-side availability/no object and clientSide true
 persistent data store/redis/client-side availability/no object and clientSide false
 persistent data store/dynamodb/read-write/initializes store when data received
+persistent data store/dynamodb/read-write/full data set without segments clears stored segments
+persistent data store/dynamodb/read-write/full data set with no items clears every stored kind
+persistent data store/dynamodb/read-write/daemon-mode client does not serve a segment a full data set removed
 persistent data store/dynamodb/read-write/applies updates to store
 persistent data store/dynamodb/read-write/data source updates respect versioning
 persistent data store/dynamodb/read-write/data source deletions respect versioning
