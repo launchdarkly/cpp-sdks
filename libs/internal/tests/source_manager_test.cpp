@@ -52,6 +52,22 @@ TEST(SourceManagerTest, EmptyManagerReportsZeroAvailable) {
     EXPECT_FALSE(mgr.IsCurrentSynchronizerFDv1Fallback());
 }
 
+TEST(SourceManagerTest, HasFDv2SynchronizerIgnoresFDv1Fallback) {
+    SourceManager empty({});
+    EXPECT_FALSE(empty.HasFDv2Synchronizer());
+
+    std::vector<std::unique_ptr<StubFactory>> fdv1_only;
+    fdv1_only.push_back(std::make_unique<FDv1FallbackFactory>());
+    SourceManager fdv1_mgr(std::move(fdv1_only));
+    EXPECT_FALSE(fdv1_mgr.HasFDv2Synchronizer());
+
+    std::vector<std::unique_ptr<StubFactory>> both;
+    both.push_back(std::make_unique<CountingFactory>());
+    both.push_back(std::make_unique<FDv1FallbackFactory>());
+    SourceManager both_mgr(std::move(both));
+    EXPECT_TRUE(both_mgr.HasFDv2Synchronizer());
+}
+
 TEST(SourceManagerTest, NextSynchronizerReturnsFirstThenWrapsAround) {
     auto f0 = std::make_unique<CountingFactory>();
     auto f1 = std::make_unique<CountingFactory>();

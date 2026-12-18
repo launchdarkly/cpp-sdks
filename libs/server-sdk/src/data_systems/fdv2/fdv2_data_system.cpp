@@ -203,7 +203,14 @@ void FDv2DataSystem::OnInitializerResult(
         if (closed_ || got_shutdown) {
             return;
         }
-        if (result.fdv1_fallback) {
+        if (result.fdv1_fallback && !source_manager_.HasFDv2Synchronizer()) {
+            // The FDv1 fallback replaces an FDv2 synchronizer. Without one,
+            // the directive has nothing to replace, so ignore it.
+            LD_LOG(logger_, LogLevel::kWarn)
+                << Identity()
+                << ": initializer requested FDv1 fallback, but no FDv2 "
+                   "synchronizer is configured; not falling back";
+        } else if (result.fdv1_fallback) {
             source_manager_.SwitchToFDv1Fallback();
             if (source_manager_.AvailableSynchronizerCount() > 0) {
                 LD_LOG(logger_, LogLevel::kInfo)
@@ -239,7 +246,9 @@ void FDv2DataSystem::OnInitializerResult(
 
 void FDv2DataSystem::StartSynchronizers() {
     bool exhausted = false;
-    // True if at least one synchronizer factory was configured at construction.
+    // True if at least one FDv2 synchronizer factory was configured. The FDv1
+    // fallback does not count, because it never starts without an FDv2
+    // synchronizer.
     bool any_synchronizers_configured = false;
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -256,7 +265,7 @@ void FDv2DataSystem::StartSynchronizers() {
         } else {
             exhausted = true;
             any_synchronizers_configured =
-                source_manager_.SynchronizerCount() > 0;
+                source_manager_.HasFDv2Synchronizer();
         }
     }
 
