@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.8.1](https://github.com/launchdarkly/cpp-sdks/compare/launchdarkly-cpp-sse-client-v0.8.0...launchdarkly-cpp-sse-client-v0.8.1) (2026-12-18)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @launchdarkly/cpp-networking bumped from 0.2.1 to 0.2.2
+
 ## [0.8.0](https://github.com/launchdarkly/cpp-sdks/compare/launchdarkly-cpp-sse-client-v0.7.1...launchdarkly-cpp-sse-client-v0.8.0) (2026-09-24)
 
 
