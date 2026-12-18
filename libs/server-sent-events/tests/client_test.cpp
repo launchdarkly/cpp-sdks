@@ -1637,10 +1637,12 @@ TEST(ClientTest, ShutdownDoesNotCloseSocketsOpenedAfterIt) {
     // Open the sockets in the completion. It runs on the IO thread directly
     // after the shutdown, before the client does more work. Open more than
     // one socket, so that the sockets also use free numbers below the number
-    // of the stream socket.
+    // of the stream socket. Bind each socket, because getsockname fails for
+    // an unbound socket on Windows.
     client->async_shutdown([&] {
         for (auto& socket : sockets) {
             socket.open(tcp::v4());
+            socket.bind({net::ip::address_v4::loopback(), 0});
         }
         shutdown_latch.count_down();
     });
