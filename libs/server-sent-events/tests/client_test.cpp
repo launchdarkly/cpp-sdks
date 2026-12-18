@@ -119,6 +119,46 @@ class IoContextRunner {
     std::thread thread_;
 };
 
+// Request handler that sends one event on each connection, and keeps each
+// connection open until the OpenStreams object is destroyed. Declare it after
+// the MockSSEServer, so that it is destroyed before the server.
+class OpenStreams {
+   public:
+    MockSSEServer::RequestHandler handler() {
+        return [this](auto const&, auto send_response, auto send_sse_event,
+                      auto close) {
+            http::response<http::string_body> res{http::status::ok, 11};
+            res.set(http::field::content_type, "text/event-stream");
+            res.chunked(true);
+            send_response(res);
+            send_sse_event(SSEFormatter::event("event"));
+
+            // The close function holds the connection. The connection stays
+            // open while this object holds the close function.
+            std::lock_guard lock(mutex_);
+            connections_.push_back(std::move(close));
+        };
+    }
+
+    std::size_t count() const {
+        std::lock_guard lock(mutex_);
+        return connections_.size();
+    }
+
+   private:
+    mutable std::mutex mutex_;
+    std::vector<std::function<void()>> connections_;
+};
+
+// Waits until the IO thread of runner runs the work that was posted to it
+// before this call. The latch is shared, because the posted work can run
+// after a timeout ends this function.
+void WaitForIoThread(IoContextRunner& runner) {
+    auto done = std::make_shared<SimpleLatch>(1);
+    boost::asio::post(runner.context(), [done] { done->count_down(); });
+    ASSERT_TRUE(done->wait_for(5000ms));
+}
+
 }  // namespace
 
 // Basic connectivity tests
@@ -1562,4 +1602,66 @@ TEST(ClientTest, OnResponseHookFiresWithCustomHeader) {
     SimpleLatch shutdown_latch(1);
     client->async_shutdown([&] { shutdown_latch.count_down(); });
     EXPECT_TRUE(shutdown_latch.wait_for(5000ms));
+}
+
+// The operating system gives a new socket the lowest free number. If shutdown
+// closes the socket of the stream, a socket that other code opens next can
+// get that number. The client must not close that socket later.
+TEST(ClientTest, ShutdownDoesNotCloseSocketsOpenedAfterIt) {
+    MockSSEServer server;
+    OpenStreams streams;
+    auto port = server.start(streams.handler());
+
+    EventCollector collector;
+    // The shutdown completion uses these on the IO thread, so they are
+    // declared before the runner. The sockets are created here and opened
+    // later. Their io_context then opens its own descriptors before the
+    // shutdown, and the descriptors do not take a free number.
+    boost::asio::io_context sockets_context;
+    std::vector<tcp::socket> sockets;
+    for (int i = 0; i < 16; ++i) {
+        sockets.emplace_back(sockets_context);
+    }
+    SimpleLatch shutdown_latch(1);
+    IoContextRunner runner;
+
+    auto client =
+        Builder(runner.context().get_executor(),
+                "http://localhost:" + std::to_string(port))
+            .receiver([&](Event e) { collector.add_event(std::move(e)); })
+            .build();
+
+    client->async_connect();
+    ASSERT_TRUE(collector.wait_for_events(1));
+
+    // Open the sockets in the completion. It runs on the IO thread directly
+    // after the shutdown, before the client does more work. Open more than
+    // one socket, so that the sockets also use free numbers below the number
+    // of the stream socket.
+    client->async_shutdown([&] {
+        for (auto& socket : sockets) {
+            socket.open(tcp::v4());
+        }
+        shutdown_latch.count_down();
+    });
+    ASSERT_TRUE(shutdown_latch.wait_for(5000ms));
+
+    // Destroy the client. CURL closes the socket of the stream then. Pending
+    // operations of the client can keep it alive for a short time.
+    std::weak_ptr<Client> weak_client = client;
+    client.reset();
+    auto const deadline = std::chrono::steady_clock::now() + 5000ms;
+    while (!weak_client.expired() &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(10ms);
+    }
+    ASSERT_TRUE(weak_client.expired());
+    // The destructor can still run on the IO thread. Wait until it completes.
+    WaitForIoThread(runner);
+
+    for (auto& socket : sockets) {
+        boost::system::error_code ec;
+        socket.local_endpoint(ec);
+        EXPECT_FALSE(ec) << "a socket was closed: " << ec.message();
+    }
 }

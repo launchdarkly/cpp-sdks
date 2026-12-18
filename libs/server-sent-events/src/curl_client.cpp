@@ -169,7 +169,7 @@ void CurlClient::do_run() {
             }
         }));
     // Start request using CURL multi (non-blocking)
-    PerformRequestWithMulti(multi_manager_, ctx);
+    transfer_ = PerformRequestWithMulti(multi_manager_, ctx);
 }
 
 void CurlClient::async_backoff(std::string const& reason) {
@@ -513,11 +513,11 @@ size_t CurlClient::HeaderCallback(char const* buffer,
     return total_size;
 }
 
-void CurlClient::PerformRequestWithMulti(
+std::shared_ptr<CURL> CurlClient::PerformRequestWithMulti(
     std::shared_ptr<CurlMultiManager> multi_manager,
     std::shared_ptr<RequestContext> context) {
     if (context->is_shutting_down()) {
-        return;
+        return nullptr;
     }
 
     // Initialize parser for new connection (last_event_id is tracked
@@ -532,11 +532,11 @@ void CurlClient::PerformRequestWithMulti(
     std::shared_ptr<CURL> curl(curl_easy_init(), curl_easy_cleanup);
     if (!curl) {
         if (context->is_shutting_down()) {
-            return;
+            return nullptr;
         }
 
         context->backoff("failed to initialize CURL");
-        return;
+        return nullptr;
     }
 
     curl_slist* headers = nullptr;
@@ -545,11 +545,11 @@ void CurlClient::PerformRequestWithMulti(
         // logged the error)
 
         if (context->is_shutting_down()) {
-            return;
+            return nullptr;
         }
 
         context->backoff("failed to set CURL options");
-        return;
+        return nullptr;
     }
 
     // Add handle to multi manager for async processing
@@ -661,6 +661,7 @@ void CurlClient::PerformRequestWithMulti(
             }
         },
         context->read_timeout);
+    return curl;
 }
 
 void CurlClient::async_shutdown(std::function<void()> completion) {
@@ -673,6 +674,11 @@ void CurlClient::async_shutdown(std::function<void()> completion) {
 
 void CurlClient::do_shutdown(std::function<void()> const& completion) {
     request_context_->shutdown();
+    // Stop the transfer through CURL, because CURL owns its socket. Without
+    // this, the transfer continues until a CURL callback sees the shutdown.
+    if (auto const transfer = transfer_.lock()) {
+        multi_manager_->remove_handle(transfer);
+    }
     backoff_timer_.cancel();
 
     if (completion) {
