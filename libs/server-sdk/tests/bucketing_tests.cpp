@@ -4,6 +4,8 @@
 #include <gtest/gtest.h>
 #include <launchdarkly/context_builder.hpp>
 
+#include <limits>
+
 using namespace launchdarkly;
 using namespace launchdarkly::data_model;
 using namespace launchdarkly::server_side::evaluation;
@@ -97,6 +99,44 @@ TEST_F(BucketingConsistencyTests, BucketContextByIntAttribute) {
     ASSERT_TRUE(result) << kUserKey << " should be bucketed but got "
                         << result.error();
     ASSERT_NEAR(result->first, 0.54771423, kBucketTolerance);
+}
+
+TEST_F(BucketingConsistencyTests, BucketContextByLargeIntAttribute) {
+    const BucketPrefix kPrefix{kHashKey, kSalt};
+
+    auto tests = std::vector<std::pair<double, double>>{
+        {5'000'000'001.0, 0.47110772},
+        {5'000'000'002.0, 0.21983136},
+        {1'766'356'147'000.0, 0.59166968},
+        {-5'000'000'001.0, 0.04742359}};
+
+    for (auto [id, bucket] : tests) {
+        auto context = ContextBuilder()
+                           .Kind("user", "userKeyD")
+                           .Set("intAttr", id)
+                           .Build();
+        auto result = Bucket(context, "intAttr", kPrefix, false, "user");
+
+        ASSERT_TRUE(result)
+            << id << " should be bucketed but got " << result.error();
+        EXPECT_NEAR(result->first, bucket, kBucketTolerance) << id;
+    }
+}
+
+TEST_F(BucketingConsistencyTests, BucketContextByOutOfRangeNumberAttribute) {
+    const BucketPrefix kPrefix{kHashKey, kSalt};
+
+    for (double id : {1e19, -1e19, std::numeric_limits<double>::infinity()}) {
+        auto context = ContextBuilder()
+                           .Kind("user", "userKeyD")
+                           .Set("numberAttr", id)
+                           .Build();
+        auto result = Bucket(context, "numberAttr", kPrefix, false, "user");
+
+        ASSERT_TRUE(result)
+            << id << " should be bucketed but got " << result.error();
+        EXPECT_EQ(result->first, 0.0) << id;
+    }
 }
 
 TEST_F(BucketingConsistencyTests, BucketContextByStringifiedIntAttribute) {
