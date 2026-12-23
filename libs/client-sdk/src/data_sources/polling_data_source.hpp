@@ -21,6 +21,8 @@ namespace launchdarkly::client_side::data_sources {
 class PollingDataSource
     : public IDataSource,
       public std::enable_shared_from_this<PollingDataSource> {
+    friend class PollingDataSourceTestPeer;
+
    public:
     PollingDataSource(
         config::shared::built::ServiceEndpoints const& endpoints,
@@ -39,6 +41,7 @@ class PollingDataSource
    private:
     void DoPoll();
     void HandlePollResult(network::HttpResult res);
+    void UpdateEtag(network::HttpResult const& res);
 
     std::string string_context_;
     DataSourceStatusManager& status_manager_;
@@ -50,7 +53,6 @@ class PollingDataSource
     boost::asio::any_io_executor ioc_;
     std::chrono::seconds polling_interval_;
     network::HttpRequest request_;
-    std::optional<std::string> etag_;
 
     boost::asio::steady_timer timer_;
     std::chrono::time_point<std::chrono::system_clock> last_poll_start_;
