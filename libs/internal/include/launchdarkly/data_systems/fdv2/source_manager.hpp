@@ -37,6 +37,8 @@ class SourceManager {
         synchronizers_.reserve(factories.size());
         for (auto& factory : factories) {
             bool const is_fdv1_fallback = factory->IsFDv1Fallback();
+            has_fdv2_synchronizer_ =
+                has_fdv2_synchronizer_ || !is_fdv1_fallback;
             synchronizers_.push_back(SynchronizerFactoryWithState{
                 std::move(factory),
                 is_fdv1_fallback ? State::kBlocked : State::kAvailable,
@@ -147,6 +149,14 @@ class SourceManager {
     }
 
     /**
+     * Returns true if at least one factory is not the FDv1 fallback.
+     * Constant for the lifetime of the SourceManager.
+     */
+    [[nodiscard]] bool HasFDv2Synchronizer() const {
+        return has_fdv2_synchronizer_;
+    }
+
+    /**
      * Returns true if the currently tracked factory is the FDv1 fallback
      * synchronizer.
      */
@@ -175,6 +185,9 @@ class SourceManager {
     int synchronizer_index_ = -1;
     // Index of the most recently returned factory; -1 if none.
     int current_factory_index_ = -1;
+    // True if at least one factory is not the FDv1 fallback. Set once at
+    // construction.
+    bool has_fdv2_synchronizer_ = false;
 };
 
 }  // namespace launchdarkly::internal::data_systems

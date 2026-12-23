@@ -1305,6 +1305,107 @@ TEST(FDv2DataSystemTest,
     EXPECT_EQ(1, fdv1_factory_ptr->build_count_);
 }
 
+TEST(FDv2DataSystemTest,
+     InitializerChangeSetWithDirectiveAndNoFDv2SynchronizerDoesNotSwitch) {
+    auto logger = MakeNullLogger();
+    boost::asio::io_context ioc;
+    data_components::DataSourceStatusManager status_manager;
+
+    // Initializer returns a Full changeset carrying a flag AND the directive.
+    // Only the FDv1 fallback is configured, so the directive is ignored.
+    data_model::Flag flag_a;
+    flag_a.key = "flagA";
+    flag_a.version = 1;
+
+    FDv2SourceResult init_result = MakeFullChangeSetResult(
+        ChangeSetData{
+            ItemChange{"flagA", data_model::FlagDescriptor(flag_a)},
+        },
+        MakeSelector(1, "state-1"));
+    init_result.fdv1_fallback =
+        data_interfaces::FDv1FallbackDirective{std::chrono::seconds{0}};
+
+    auto initializer =
+        std::make_unique<MockInitializer>(std::move(init_result));
+
+    std::vector<std::unique_ptr<IFDv2InitializerFactory>> initializers;
+    initializers.push_back(
+        std::make_unique<OneShotInitializerFactory>(std::move(initializer)));
+
+    auto fdv1_sync =
+        std::make_unique<MockSynchronizer>(std::vector<FDv2SourceResult>{});
+    auto fdv1_factory =
+        std::make_unique<FDv1FallbackOneShotFactory>(std::move(fdv1_sync));
+    auto* fdv1_factory_ptr = fdv1_factory.get();
+
+    std::vector<std::unique_ptr<IFDv2SynchronizerFactory>> synchronizers;
+    synchronizers.push_back(std::move(fdv1_factory));
+
+    FDv2DataSystem ds(std::move(initializers), std::move(synchronizers),
+                      /*fallback_condition_factory=*/nullptr,
+                      /*recovery_condition_factory=*/nullptr,
+                      ioc.get_executor(), &status_manager, logger);
+    ds.Initialize();
+    ioc.run();
+
+    // Basis applied; the data system stays valid.
+    EXPECT_TRUE(ds.Initialized());
+    auto fetched = ds.GetFlag("flagA");
+    ASSERT_TRUE(fetched);
+    EXPECT_EQ(1u, fetched->version);
+    EXPECT_EQ(DataSourceStatus::DataSourceState::kValid,
+              status_manager.Status().State());
+
+    // FDv1 adapter never built.
+    EXPECT_EQ(0, fdv1_factory_ptr->build_count_);
+}
+
+TEST(FDv2DataSystemTest,
+     InitializerErrorWithDirectiveAndNoFDv2SynchronizerDoesNotSwitch) {
+    auto logger = MakeNullLogger();
+    boost::asio::io_context ioc;
+    data_components::DataSourceStatusManager status_manager;
+
+    // Initializer returns Interrupted with the directive set. Only the FDv1
+    // fallback is configured, so the directive is ignored.
+    FDv2SourceResult init_result{
+        FDv2SourceResult::Interrupted{FDv2SourceResult::ErrorInfo{
+            FDv2SourceResult::ErrorInfo::ErrorKind::kErrorResponse,
+            /*status_code=*/500, "directive",
+            std::chrono::system_clock::now()}}};
+    init_result.fdv1_fallback =
+        data_interfaces::FDv1FallbackDirective{std::chrono::seconds{0}};
+    auto initializer =
+        std::make_unique<MockInitializer>(std::move(init_result));
+
+    std::vector<std::unique_ptr<IFDv2InitializerFactory>> initializers;
+    initializers.push_back(
+        std::make_unique<OneShotInitializerFactory>(std::move(initializer)));
+
+    auto fdv1_sync =
+        std::make_unique<MockSynchronizer>(std::vector<FDv2SourceResult>{});
+    auto fdv1_factory =
+        std::make_unique<FDv1FallbackOneShotFactory>(std::move(fdv1_sync));
+    auto* fdv1_factory_ptr = fdv1_factory.get();
+
+    std::vector<std::unique_ptr<IFDv2SynchronizerFactory>> synchronizers;
+    synchronizers.push_back(std::move(fdv1_factory));
+
+    FDv2DataSystem ds(std::move(initializers), std::move(synchronizers),
+                      /*fallback_condition_factory=*/nullptr,
+                      /*recovery_condition_factory=*/nullptr,
+                      ioc.get_executor(), &status_manager, logger);
+    ds.Initialize();
+    ioc.run();
+
+    // FDv1 adapter never built. With no data and no FDv2 synchronizer, the
+    // data system ends as it does when every initializer fails.
+    EXPECT_EQ(0, fdv1_factory_ptr->build_count_);
+    EXPECT_FALSE(ds.Initialized());
+    EXPECT_EQ(DataSourceStatus::DataSourceState::kOff,
+              status_manager.Status().State());
+}
+
 TEST(FDv2DataSystemTest, DirectiveTtlElapseRebuildsFDv2) {
     auto logger = MakeNullLogger();
     boost::asio::io_context ioc;
