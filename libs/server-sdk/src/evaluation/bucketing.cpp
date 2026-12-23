@@ -4,6 +4,8 @@
 #include <launchdarkly/encoding/base_16.hpp>
 #include <launchdarkly/encoding/sha_1.hpp>
 
+#include <cmath>
+#include <cstdint>
 #include <sstream>
 #include <string_view>
 
@@ -21,6 +23,8 @@ std::optional<ContextHashValue> ContextHash(Value const& value,
 std::optional<std::string> BucketValue(Value const& value);
 
 bool IsIntegral(double f);
+
+bool FitsInInt64(double f);
 
 BucketPrefix::BucketPrefix(Seed seed) : prefix_(seed) {}
 
@@ -135,8 +139,11 @@ std::optional<std::string> BucketValue(Value const& value) {
         case Value::Type::kString:
             return value.AsString();
         case Value::Type::kNumber: {
-            if (IsIntegral(value.AsDouble())) {
-                return std::to_string(value.AsInt());
+            double const number = value.AsDouble();
+            // Value::AsInt() is only 32 bits wide, which is too narrow for
+            // identifiers such as millisecond timestamps.
+            if (IsIntegral(number) && FitsInInt64(number)) {
+                return std::to_string(static_cast<std::int64_t>(number));
             }
             return std::nullopt;
         }
@@ -147,6 +154,13 @@ std::optional<std::string> BucketValue(Value const& value) {
 
 bool IsIntegral(double f) {
     return std::trunc(f) == f;
+}
+
+bool FitsInInt64(double f) {
+    // The range is [-2^63, 2^63). INT64_MAX has no exact double representation,
+    // so the upper bound is exclusive.
+    double const kTwoPow63 = 9223372036854775808.0;
+    return f >= -kTwoPow63 && f < kTwoPow63;
 }
 
 tl::expected<BucketResult, Error> Variation(
