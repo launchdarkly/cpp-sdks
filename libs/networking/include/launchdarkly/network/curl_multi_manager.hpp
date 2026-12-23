@@ -82,7 +82,17 @@ public:
                     CompletionCallback callback,
                     std::optional<std::chrono::milliseconds> read_timeout = std::nullopt);
 
-private:
+    /**
+     * Stop a transfer that add_handle started, and do not call its completion
+     * callback. CURL closes the connection of the transfer, or keeps it for
+     * reuse, as for any transfer that it stops. If the transfer is not
+     * active, do nothing. Call this on the executor of the manager. Do not
+     * call it from a CURL callback.
+     * @param easy The CURL easy handle
+     */
+    void remove_handle(std::shared_ptr<CURL> const& easy);
+
+   private:
     explicit CurlMultiManager(boost::asio::any_io_executor executor);
 
     // Called by CURL when socket state changes
@@ -106,6 +116,16 @@ private:
 
     // Handle read timeout for a specific handle
     void handle_read_timeout(CURL* easy);
+
+    // The callback and the handle of a transfer that remove_transfer removed
+    struct RemovedTransfer {
+        CompletionCallback callback;
+        std::shared_ptr<CURL> handle;
+    };
+
+    // Removes an active transfer from the manager and from the multi handle,
+    // and frees its headers. Returns nothing if the transfer is not active.
+    std::optional<RemovedTransfer> remove_transfer(CURL* easy);
 
     // Per-socket data
     struct SocketInfo {

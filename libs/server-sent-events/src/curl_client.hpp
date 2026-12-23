@@ -211,13 +211,6 @@ class CurlClient final : public Client,
         void shutdown() {
             std::lock_guard lock(mutex_);
             shutting_down_ = true;
-            if (curl_socket_ != CURL_SOCKET_BAD) {
-#ifdef _WIN32
-                closesocket(curl_socket_);
-#else
-                close(curl_socket_);
-#endif
-            }
         }
 
         RequestContext(std::string url,
@@ -278,7 +271,7 @@ class CurlClient final : public Client,
     void do_shutdown(std::function<void()> const& completion);
     void async_backoff(std::string const& reason);
     void on_backoff(boost::system::error_code const& ec);
-    static void PerformRequestWithMulti(
+    static std::shared_ptr<CURL> PerformRequestWithMulti(
         std::shared_ptr<CurlMultiManager> multi_manager,
         std::shared_ptr<RequestContext> context);
 
@@ -323,6 +316,9 @@ class CurlClient final : public Client,
     bool use_https_;
     boost::asio::steady_timer backoff_timer_;
     std::shared_ptr<CurlMultiManager> multi_manager_;
+    // The CURL handle of the last transfer that do_run started. It expires
+    // after the transfer ends. Use it only on the executor.
+    std::weak_ptr<CURL> transfer_;
 
     Backoff backoff_;
 };
